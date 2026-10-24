@@ -475,8 +475,8 @@ covered by the regression suite.
     (excluded from the stage), all 6 `*_val.npy`, and `manifest.json`.
   - `_proves_rebuildable` is still `False` for a list containing `poetry_zh.npy`; the new tests
     assert this so a future “fix” cannot relax the strict predicate.
-  - `tests/test_producer_gc.py`: 11 passed (was 7), including a production-shaped test that fails
-    with `freed == 0` on the old code.
+  - `tests/test_producer_gc.py`: 11 passed (was 8; the old all-or-nothing test was replaced, so +3 net),
+    including a production-shaped test that fails with `freed == 0` on the old code.
 - **Residual risk:** attribution is a filename-prefix test, so a file literally named
   `<source>_something.npy` is treated as attributable even if it was not produced by that source —
   the proof is only as strong as the manifest. Shards of a source whose name does not carry the
@@ -605,6 +605,230 @@ Revert-red evidence for the four items (executed against reverted implementation
 ## Commit chain
 
 - pre-fix: `454f39c48b622b672e54e8cca163bf8a911a12c3`
-- post-fix: the commit that adds this section (see `git log -1` on
-  `fix/20261024-verification-round2`).
+- post-fix: `31dc3221652604505d95155bba78a5833e5f68a7`
+
+---
+
+# Round 4 — hand-written document consistency (`DOC_CODE_CONSISTENCY_REPORT.md`)
+
+**Baseline:** `31dc3221652604505d95155bba78a5833e5f68a7`, the revision the report verified.
+**Report verdict:** HOLD only on the hand-written documents; `docs/01`, `docs/00F1`, `docs/00` and
+the code are PASS. This round fixes all nine findings (F-01…F-09), both document conditions
+(`docs/03`, `docs/04`), and the requested language pass. No model / training / plan-scheduling
+runtime behavior changed; the only runtime-file edits are English docstrings/comments, and the new
+files are the v22 task/plan JSONs the document already described.
+
+## F-01 — docs/02 test count (P2) — FIXED
+
+- **Claim:** docs/02 advertises 110 passed / 4 skipped; the tree measures 120 / 4.
+- **Fix:** both occurrences (§0 "what changed", Appendix A step 3) now say 120 passed / 4 skipped.
+- **Files:** `docs/02_resume_plan_220cny.md`.
+- **Verification:** the count is the measured `pytest tests -q` result; `probe_doc_refs.py` reports
+  `claims={(120, 4): [...]}` for the four documents that state a count.
+
+## F-02 — README "five gates" (P3) — FIXED
+
+- **Claim:** the contents map says docs/02 has five gates; docs/02 §5.2 defines G1a/G1b/G1c/G2.
+- **Fix:** "five gates" → "four gates". No fifth gate exists and none was invented.
+- **Files:** `README.md`.
+
+## F-03 — docs/02 dead-parameter number (P2) — FIXED
+
+- **Claim:** docs/02 still says 338,120,704 (67.06 %) while the measured table says
+  338,196,736 (67.0786 %).
+- **Fix:** §0 and §8 now use the measured 338,196,736 (67.0786 %), with the basis pointing at the
+  measured tables in `docs/03` §9 / `docs/04` §9.
+- **Extra, same claim:** the generated `docs/00F1` E01 evidence still carried 338,120,704 / 67.06 %.
+  I fixed `_gen_fix_doc.py` and `doc_i18n/fix_en.json` and regenerated the file. The round-3b
+  report did not list this occurrence, but it is the same stale baseline.
+- **Files:** `docs/02_resume_plan_220cny.md`, `code/scripts/_gen_fix_doc.py`,
+  `code/scripts/doc_i18n/fix_en.json`, `docs/00F1_fix_matrix.md`.
+- **Verification:** `docs/00F1` now contains only 338,196,736 / 67.0786 %; the numbers are the
+  independently measured totals in the report's §1 table.
+
+## F-04 — xPos frequency formula (P1, docs/03 + docs/04) — FIXED
+
+- **Claim:** the documents state `10000^{-i/(K/2)}`; the code uses
+  `inv_freq = 1/(10000 ** linspace(0,1,K//2))`, i.e. `i/(K/2-1)`.
+- **Decision:** fix the documents, not the code. The checkpoint was trained with the `linspace`
+  form; changing `inv_freq` would change the model function and require re-checking the checkpoint
+  and both equivalence tests. The report allows either direction.
+- **Fix:** `docs/03` §5 and `docs/04` §4.2 now give
+  `theta_{t,i} = t * 10000^{-i/(K/2-1)}`, quote the implemented `linspace` line, state that the
+  exponent is not `i/(K/2)`, and note the `K=2` single-step edge (`linspace(0,1,1) -> 0`, frequency
+  `1`).
+- **Files:** `docs/03_architecture_changes.md`, `docs/04_math_and_loss.md`.
+- **Verification:** the quoted expression is the literal assignment at
+  `modeling_retnet.py` L132–L133; for `K=64` the last frequency is `1e-4`, matching
+  `docs/03`/`docs/04`. No code was changed, so the checkpoint behavior is untouched.
+
+## F-05 — missing v22 configs and mixed `tasks/` paths (P1) — FIXED
+
+- **Claim:** the documented `--dry` command fails with `FileNotFoundError` for
+  `configs/tasks/v22_a1.json`; the task JSON points at `tasks/plan_v22_rescue.json`, which also
+  does not exist; the document mixes `configs/tasks/…` with `tasks/…`.
+- **Fix:** shipped the whole run set under `configs/tasks/`:
+  `v22_a1.json`, `v22_a2.json`, `v22_b.json`, `v22_p6.json` and
+  `plan_v22_a1.json`, `plan_v22_a2.json`, `plan_v22_b.json`, `plan_v22_p6.json`.
+  Each task's `plan` field is `../configs/tasks/plan_v22_*.json`, because `run_task.py` resolves
+  that path from the process working directory; docs/02 now states that every command runs from
+  `code/`. All `tasks/…` references in docs/02 §8/Appendix and docs/03 §4 were unified to
+  `configs/tasks/…`.
+- **Files:** `configs/tasks/{v22_a1,v22_a2,v22_b,v22_p6}.json`,
+  `configs/tasks/plan_v22_{a1,a2,b,p6}.json`, `docs/02_resume_plan_220cny.md`,
+  `docs/03_architecture_changes.md`, `README.md`.
+- **Verification (executed):**
+  `cd code && python run_task.py --config ..\configs\tasks\v22_a1.json --dry` succeeds and prints
+  `--allow_dead_params`, `--save_total_limit 4`, `--eval_batch_mult 2`, no `--decay_1d`, and no
+  `--optim`. `probe_v22_runset.py` loads all four configs and parses all four plans. The missing
+  files and the mixed path are gone.
+
+## F-06 — plan stage arithmetic (P2) — FIXED
+
+- **Claim:** the single plan file totals 57,983 steps (B only), while the staged table totals
+  70,953; A1+A2+B1 = 41,962 exceeds `rescue_m1` 30,518; the document does not say where A1/A2/P6
+  get their stages.
+- **Fix:** docs/02 §4 now has a **run-set table**: A1 7,629 + A2 3,815 + B 57,983
+  (B1 30,518 + B2 19,836 + B3 7,629) + P6 1,526 = **70,953**. It states that B is the only
+  multi-stage plan, that A1/A2/P6 are separate one-stage runs with their own LR schedules, and that
+  "global step 41,962" is the cumulative budget step, not a single Trainer `global_step`. The
+  shipped plan files implement exactly those stage sets; the B plan body in the document is
+  `plan_version: 3` and totals 57,983.
+- **Extra, same arithmetic:** the B stage rows' LR cells claimed per-stage restarts
+  (3e-5→cosine, →1.2e-5, 1.2e-5→2e-6), but the shipped B plan is one cosine. The table now shows
+  the actual `Plan.lr_at` boundary values (3e-5→1.49e-5, 1.49e-5→3.17e-6, 3.17e-6→2e-6) with a note
+  that this is one global schedule, not three restarts. The checkpoint/training intent is
+  unchanged; only the document stopped claiming restarts that the plan does not perform.
+- **Files:** `docs/02_resume_plan_220cny.md`, `configs/tasks/plan_v22_b.json` (and the three
+  one-stage plans).
+- **Verification:** `probe_v22_runset.py` → `run-set total: 70953`; each plan parses through
+  `parse_plan`; B stages are `[30518, 19836, 7629]`; A1/A2/P6 are `[7629]`, `[3815]`, `[1526]`.
+
+## F-07 — Δ_ctx short-window renumbering (P2) — FIXED
+
+- **Claim:** the probe renumbers the short window from position 0, while §5.3 does not say so; the
+  code comment cites §5.3 as the definition.
+- **Fix:** §5.3 now states that `_token_ce(model, x[:, -ctx:], ...)` uses offset 0, so `L(256)`
+  measures the last 256 tokens as if they were the start of a sequence; `Δ_ctx` isolates the effect
+  of the preceding 1,792 tokens on the same targets, not an absolute-position comparison.
+- **Files:** `docs/02_resume_plan_220cny.md`.
+- **Verification:** matches `eval_holdout.py` L159–L167 (`x[:, -c:]`, offset 0); the code comment
+  that cites §5.3 is now true.
+
+## F-08 — 8-bit AdamW claim (P3) — FIXED
+
+- **Claim:** docs/04 §10 says the optimizer is 8-bit AdamW; that is a task-JSON setting, not the
+  code default.
+- **Fix:** §10 now says the shipped v21 config (`configs/tasks/v21_resume.json`) sets
+  `optim: adamw_bnb_8bit`; the code default is HF `adamw_torch` (`run_task.DEFAULTS["optim"] = None`,
+  and `--optim` is forwarded only when the task JSON sets it); the v22 task configs omit `optim`,
+  so they use `adamw_torch`.
+- **Files:** `docs/04_math_and_loss.md`; the shipped v22 configs also omit `optim`, so the
+  statement is checkable.
+- **Verification:** `build_cmd_full` for `v22_a1.json` contains no `--optim`; the v21 config
+  contains `"optim": "adamw_bnb_8bit"`.
+
+## F-09 — plan_version (P4) — FIXED
+
+- **Claim:** the document's plan uses `"plan_version": 1`, while `plan.py`'s schema example uses 3;
+  the field is stored but not validated.
+- **Fix:** the documented plan (and all four shipped plans) now use `plan_version: 3`.
+- **Files:** `docs/02_resume_plan_220cny.md`, `configs/tasks/plan_v22_*.json`.
+- **Verification:** `parse_plan` accepts them; the field is `Plan.plan_version == 3`.
+
+## Document conditions — FIXED
+
+- **docs/03 historical numbers.** The 100M/143M/272M generation rows and the 10.23B/9.81B token
+  counts are now explicitly marked as **first-draft records** that cannot be re-derived from this
+  snapshot; the 0.5B row, parameter counts and the 59 tokens/non-zero-parameter ratio are the
+  re-measured values (§9). This is the "mark them or cite the logs" condition; the logs are not in
+  the snapshot, so they are marked.
+- **docs/04 xPos + optimizer.** Covered by F-04 and F-08 above.
+
+## Language pass — round-3 content now English
+
+Translated every round-3-added or round-3-rewritten docstring/comment in:
+
+- `code/retnet_hf/data.py` (`_manifest_shard_partition`, `_proves_rebuildable`, `gc_stage`);
+- `code/scripts/_add_citations.py` (`_REF_HEADINGS`, `_needs_references`, `_inside_fence`,
+  `_safe_insert`, `_insert_citation`, `_section_end`);
+- `code/tests/test_doc_tools.py` (whole file), `test_producer_gc.py` (round-3 additions),
+  `test_eos_present.py` (F13 case), `test_regressions_extra.py` (P2-10 case).
+
+The round-3-modified generator prose was translated as well: `_gen_code_doc.py`'s `gc_stage`,
+`_proves_rebuildable`, `_manifest_shard_partition` and `dead_stats` EXPL entries, and
+`_gen_fix_doc.py`'s E13/E23 entry + evidence. Regenerating after those edits produced
+byte-identical `docs/01` / `docs/00F1`, proving the English `doc_i18n/*.json` overrides are what
+ship.
+
+The runtime log/error strings added in round 3 remain Chinese to match the file's existing
+operator-facing logs; they are strings, not comments. The shipped round-3 documents
+(`FIX_LOG` Round 3, `docs/00` E13/E23, README) were already English, and the regenerated
+`docs/01`/`docs/00F1` excerpts for these functions are now English too.
+
+## Extra findings fixed while checking the report
+
+- `docs/00F1` E01 evidence still carried the superseded 338,120,704 / 67.06 % (F-03's number, not
+  listed by the round-3b report). Fixed at the generator and regenerated.
+- `docs/02` §2 E13 still described the pre-round-3 all-or-nothing manifest rule. It now describes
+  attributable-only deletion and the kept `poetry_zh.npy`.
+- `README` described `configs/tasks/` as "previous round, comparison only"; it now names the
+  executable v22 run set.
+- `FIX_LOG` Round 3 said `test_producer_gc.py` went "7 → 11"; the pre-fix file had 8 test functions
+  (one replaced), so the net is +3 (8 → 11). The round-3 verification report flagged this count.
+- The `v22_a1/a2/b/p6.json` shorthand in README looked like an unresolved path to
+  `probe_doc_refs.py`; it is now written as explicit filenames.
+
+## Round-4 verification log (from this directory)
+
+```
+python verify.py
+  [A] parsed 109 function sections in 01
+  [B] 109 functions in code, 109 documented
+  [D] 00 has 27 ids, 01 cites 19, 0 dangling
+  [E] 00F1 parsed 27 entries, 45 code blocks
+  [F] 00F1 covers 27/27 ids
+  [G] status tables: fix_status 27, 01 27, README 27, 00F1 27
+  [H] literal contracts: 23
+  [I] MANIFEST 78 entries, 0 missing, 0 hash mismatches, 0 unlisted; 78 files in tree
+  PASS
+
+cd code
+C:\tools\miniconda3\envs\AI\python.exe -m pytest tests -q  → 120 passed, 4 skipped
+C:\tools\miniconda3\envs\AI\python.exe tests\test_plan_gc.py        → all pass
+C:\tools\miniconda3\envs\AI\python.exe tests\test_plan_pipeline.py  → all pass
+C:\tools\miniconda3\envs\AI\python.exe run_task.py --config ..\configs\tasks\v22_a1.json --dry
+  → prints --allow_dead_params, --save_total_limit 4, --eval_batch_mult 2; no --decay_1d, no --optim
+C:\tools\miniconda3\envs\AI\python.exe ..\..\20261024_verification\probe_v22_runset.py
+  → all four plans parse; B = [30518, 19836, 7629]; run-set total = 70953
+C:\tools\miniconda3\envs\AI\python.exe 20261024_verification\probe_doc_refs.py
+  → flags: only the known --sweep false positive
+  → paths: only the three report-acknowledged runtime/future paths
+  → tests: only the measured (120, 4) claim
+  → docs: none missing
+```
+
+## Round-4 residual risk / what remains open
+
+1. **`run_task.py` resolves `plan` from the process cwd**, not from the task file's directory. The
+   shipped configs therefore use `../configs/tasks/…` and the docs require `code/` as cwd. A
+   config-dir-relative resolver would be a small code improvement, but this round was scoped to
+   documents (the report explicitly says "none of these changes the code or the tests").
+2. **B is one global cosine.** The table's B boundary LRs now match `Plan.lr_at`; the original
+   per-stage LR restarts are not implemented. If that trajectory is required, split B into three
+   runs; the shipped plan does not.
+3. **Historical data facts** in docs/03 (100M/143M/272M generations, 10.23B/9.81B tokens) remain
+   first-draft and are now marked as such; the snapshot does not contain the logs or the data to
+   re-derive them.
+4. **Operational paths** in docs/02 (`data_cache/rescue_m*`, `checkpoints/…`, `val_pack`) are not
+   in the snapshot; the checkable part here is the schema and the `--dry` command, not a real run.
+5. **Runtime strings** added in round 3 (GC refusal/keep messages, the anchor-inside-fence error)
+   remain Chinese, consistent with the existing operator logs; all comments/docstrings/tests added
+   in round 3 are English.
+
+## Commit chain
+
+- pre-fix: `31dc3221652604505d95155bba78a5833e5f68a7`
+- post-fix: this commit (see `git log -1` on `fix/20261024-verification-round2`).
+
 

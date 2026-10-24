@@ -68,37 +68,42 @@ def _line(refs: list[str]) -> str:
     return "（参 " + "".join(f"[{r}]" for r in refs) + "）"
 
 
-#: 参考文献小节的标题。``refs_md()`` 默认写英文 "References"，但旧守卫只查
-#: 中文 "## 参考文献" —— 于是每次运行都再追加一份参考文献表，模块文档声称的
-#: “重复执行是幂等的”并不成立（docs/02 自己已经有一节 "## References"）。
-#: 两种标题都认，避免旧文档被重复追加。
+#: Heading of the reference section. ``refs_md()`` writes "## References", but the
+#: old guard looked only for the Chinese "## 参考文献" - so every run appended
+#: another reference table and the module's documented idempotency was false
+#: (docs/02 already had a "## References" section). Accept both headings.
 _REF_HEADINGS = ("## References", "## 参考文献")
 
 
 def _needs_references(text: str) -> bool:
+    """True when the document has no reference section yet."""
     return not any(h in text for h in _REF_HEADINGS)
 
 
 def _inside_fence(text: str, pos: int) -> bool:
-    """``pos`` 之前是否有未闭合的围栏（按行统计 ``` 的奇偶）。"""
+    """Whether ``pos`` falls inside an unclosed fence (odd number of ``` lines)."""
     fences = sum(1 for ln in text[:pos].splitlines() if ln.lstrip().startswith("```"))
     return fences % 2 == 1
 
 
 def _safe_insert(text: str, pos: int, floor: int = 0) -> int:
-    """把插入点挪出**围栏代码块**（P2-4）。
+    """Move the insertion point out of a **fenced code block** (P2-4).
 
-    旧实现直接把引用插在“小节最后一个非空字符之后”。如果小节以未闭合/
-    刚打开的 ```python 结尾，插入点就落在代码块内部 —— docs/02 就出现过
-    “```python / 空行 / （参 [03]）/ # S1 ...”这种被引用标记切开的伪代码，
-    渲染成散文，py 语法也坏了。
+    The old implementation inserted the citation after "the last non-empty
+    character of the section". If the section ended with an unclosed/just-opened
+    ```python block, the point fell inside the code, and docs/02 ended up with
+    "```python / blank line / （参 [03]）/ # S1 ...": the marker split the
+    pseudo-code, which then rendered as prose and broke the Python syntax.
 
-    规则：统计 ``floor``（小节起点）到 ``pos`` 之间的围栏行；奇数说明还在
-    围栏里，就把插入点移到那段围栏的**开头之前**（引用落在代码块前面，读起来
-    也是对的）。闭合的围栏（偶数）不受影响。
+    Rule: count fence lines between ``floor`` (the section start) and ``pos``; an
+    odd count means the point is still inside a fence, so move it to the **start
+    of that fence** (the citation lands before the code block, which also reads
+    correctly). A closed fence (even count) is left alone.
 
-    只扫小节内部而不是整篇文档：前一小节若有未闭合围栏，整篇扫描会把后一
-    小节的引用也挪到前一个围栏之前（引用跑到别的小节，重复执行还会叠加）。
+    Only the section is scanned, not the whole document: if an earlier section
+    had an unclosed fence, a whole-document scan would move a later section's
+    citation in front of that earlier fence (into the wrong section, and
+    repeated runs would stack more markers there).
     """
     lines = text[floor:pos].splitlines(keepends=True)
     fence_start = None
@@ -114,13 +119,14 @@ def _safe_insert(text: str, pos: int, floor: int = 0) -> int:
 
 
 def _insert_citation(text: str, pos: int, line: str) -> str:
-    """把引用作为**独立一行**插到 ``pos``，避免和围栏首行粘在一起（P2-4）。
+    """Insert the citation as its **own line** at ``pos``, never glued to a fence opener (P2-4).
 
-    当 ``pos`` 被 ``_safe_insert`` 挪到围栏行首时，``text[pos]`` 是反引号；
-    旧调用方无条件拼 ``"\\n\\n" + line``，于是得到
-    ``（参 [03]）```python``，围栏计数变奇数、代码块整段不渲染。这里在插入
-    内容后按需补一个换行：插入点本来就是行首时补，行尾（下一个字符已是
-    ``\\n``，或已到 EOF）不补。
+    When ``_safe_insert`` moves ``pos`` to the start of a fence line, ``text[pos]``
+    is a backtick. The old callers always concatenated ``"\\n\\n" + line`` and
+    produced ``（参 [03]）```python``, which made the fence count odd and the code
+    block stop rendering. This helper appends a newline when needed: at a line
+    start it adds one; at a line end (next character already ``\\n``, or EOF) it
+    does not.
     """
     tail = "" if pos >= len(text) or text[pos] == "\n" else "\n"
     return text[:pos] + "\n\n" + line + tail + text[pos:]
@@ -128,20 +134,23 @@ def _insert_citation(text: str, pos: int, line: str) -> str:
 
 def _section_end(text: str, start: int, level: int = 3,
                  separators: bool = False) -> int:
-    """小节结束位置：围栏之外的第一个同级/更高级标题（可选 ``---`` 分隔符）。
+    """End of a section: the first same-or-higher-level heading outside a fence (optional ``---``).
 
-    2026-10-24（P2-4 残留）：旧实现用 ``re.search("^### ")`` 扫整段文本，
-    ```python 代码块里的 ``# S1 ...`` 也被当成标题。docs/02 §6 的结束点因此
-    落在围栏的下一行，引用插入点被挪到围栏前，再和围栏粘成一行。这里逐行
-    扫描并跟踪围栏状态，围栏内的标题一律不算。
+    2026-10-24 (P2-4 residual): the old implementation used
+    ``re.search("^### ")`` over the whole text, so ``# S1 ...`` inside a
+    ```python block was treated as a heading. docs/02 §6 therefore ended at the
+    line after the fence opener, the citation was moved in front of the fence,
+    and the two were glued onto one line. This scans line by line, tracks the
+    fence state, and ignores every heading inside a fence.
 
-    ``separators=True`` 时 ``---`` 也算小节结束（docs/00 的排版）；
-    ``level`` 是锚点自身的标题级别，同级或更高级的标题结束本节。
+    With ``separators=True``, ``---`` also ends the section (docs/00 layout);
+    ``level`` is the anchor's own heading level, so a same-or-higher-level
+    heading ends the section.
     """
     line_end = text.find("\n", start)
     if line_end < 0:
         return len(text)
-    cursor = line_end + 1                 # 从锚点行的下一行开始扫
+    cursor = line_end + 1                 # scan from the line after the anchor
     if _inside_fence(text, cursor):
         raise SystemExit(
             f"小节锚点落在代码围栏内：{text[start:line_end].strip()!r}；"

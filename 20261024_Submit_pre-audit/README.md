@@ -20,7 +20,7 @@ for each fix are written in `FIX_LOG.md` in the same directory, and the status t
     00_error_table.md          E01–E23 + N01–N04: defect, root cause, current disposition
     00F1_fix_matrix.md         For each number: the fixed code excerpt + explanation (script-generated)
     01_function_reference.md   109 functions, code excerpts extracted by AST (script-generated)
-    02_resume_plan_220cny.md   Currently executable resume plan (incl. five gates and probe usage)
+    02_resume_plan_220cny.md   Currently executable resume plan (incl. four gates and probe usage)
     03_architecture_changes.md Item-by-item changes from the original RetNet to the current implementation
     04_math_and_loss.md        Forward formulas and loss, each formula annotated with its code function
   code/
@@ -28,7 +28,10 @@ for each fix are written in `FIX_LOG.md` in the same directory, and the status t
     run_task.py                Task entry point
     scripts/                   growth, packaging, re-initialization, evaluation, doc generators
     tests/                     pytest cases + 2 script-style tests
-  configs/tasks/               Actual configuration from the previous round, for comparison only
+  configs/tasks/               Historical v21/plan_ddp2 configs (comparison), plus the executable
+                               v22 rescue run set: v22_a1.json, v22_a2.json, v22_b.json,
+                               v22_p6.json and plan_v22_a1.json, plan_v22_a2.json,
+                               plan_v22_b.json, plan_v22_p6.json
   _audit_fixed/
     AUDIT_REPORT.md            External audit report (as written)
 ```

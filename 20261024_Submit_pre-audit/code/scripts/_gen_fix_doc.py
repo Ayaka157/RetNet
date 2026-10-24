@@ -276,35 +276,33 @@ entry(
 )
 
 entry(
-    "E13", "GC 删除前必须证明数据可重建", "已修",
+    "E13", "GC must prove the data is rebuildable before deleting it", "已修",
     [fn("retnet_hf/data.py", "StagePackedDataset.gc_stage"),
      fn("retnet_hf/data.py", "_proves_rebuildable"),
      fn("retnet_hf/data.py", "_manifest_shard_partition"),
      span("scripts/build_flat_corpus.py", "\"rebuild_cmd\":",
           "(out / \"meta.json\").write_text")],
-    "旧实现只查两件事：只删本阶段登记的文件、目录被别的阶段引用时跳过。"
-    "它缺了最关键的一条——这份数据能不能从源重建。上一轮就是在这里把 hf_pack_* 与 pretrain_v2"
-    "的分片删光的：分词脚本在成功后 rmtree 原始 parquet，gc 再删分片，源与产物同时消失。"
-    "第一版修复要求 meta.json 里写 source_ids 或 rebuild_cmd，缺一个就拒绝删除。"
-    "问题是**产线从来不写这两个键**：build_flat_corpus 的 meta 只有 sources/text_fields，"
-    "而唯一通过测试的用例是手写了一份带 rebuild_cmd 的 meta——测试夹具不是产线产物。"
-    "结果是从“删错”变成“永远不删”：plan 里 6 个 gc:true 的阶段每次打印拒绝、释放 0 字节，"
-    "磁盘回收这个计划前提完全落空。"
-    "现在两头都改了：产线把 argv 与 rebuild_cmd 写进 meta，source_ids 由输入通配符生成"
-    "（E14 的声明层要用）；GC 侧的可重建证明认四种——rebuild_cmd、source_ids、"
-    "旧产线的 sources+text_fields，以及 prepare_pretrain_v2 的 manifest.json。"
-    "两种证明的删除范围不同：meta.json 是**目录级**声明，删本阶段登记的全部文件；"
-    "manifest.json 只证明它列出的来源，所以由 _manifest_shard_partition 分成可归属/无主两组，"
-    "只删 <source>_ 前缀的分片，其余保留并打印，且至少有一个可归属分片才动手。"
-    "_proves_rebuildable 仍然要求全部分片可归属，严格判据没有被悄悄放宽。"
-    "另外补上“验证集目录跳过”的真实实现（protect() + 规范化路径），"
-    "因为旧 docstring 把这条写成安全约束、函数体里却没有。"
-    "验证换成**真实产线闭环**：tests/test_producer_gc.py 现场训练一个小 tokenizer、跑 "
-    "build_flat_corpus 产出分片与 meta，再用这份 meta 调 gc_stage，断言 freed>0 且分片被删；"
-    "另有真实 pretrain_v2 布局（6 来源 manifest + poetry_zh + val + 被 exclude 的 skypile）"
-    "断言只删可归属分片、poetry_zh/val/skypile/manifest 全部保留；"
-    "全部无主时拒绝、严格谓词未放宽；旧 meta（只剩 sources+text_fields）仍可删、"
-    "无证明仍拒绝、protect 过的目录拒绝。",
+    "The old implementation checked only two things: delete only files registered by the current "
+    "stage, and skip a directory when another stage references it. It was missing the most "
+    "important rule - whether this data can be rebuilt from its source. That is exactly where "
+    "the previous round wiped hf_pack_* and the pretrain_v2 shards: the tokenizer script did "
+    "rmtree on the raw parquet after success, then gc deleted the shards, so the source and the "
+    "artifact disappeared together. The first-round fix required meta.json to carry source_ids "
+    "or rebuild_cmd, refusing deletion when either was missing. The problem was that the "
+    "production pipeline never wrote those two keys: the meta from build_flat_corpus had only "
+    "sources/text_fields, and the only test case that passed hand-wrote a meta containing "
+    "rebuild_cmd - the test fixture was not a production artifact. The result went from "
+    "'deleting the wrong thing' to 'never deleting anything'. The production side now writes "
+    "argv and rebuild_cmd into meta, and source_ids is generated from the input globs (needed "
+    "by the declaration layer in E14); on the GC side the proof accepts rebuild_cmd, source_ids, "
+    "the legacy production sources+text_fields, and the prepare_pretrain_v2 manifest.json. The "
+    "two proofs have different deletion scopes: meta.json is a directory-level declaration and "
+    "deletes every file registered by the stage; the manifest only proves the sources it lists, "
+    "so _manifest_shard_partition splits the shards into attributable and unattributable "
+    "groups, only the <source>_ shards are deleted, the rest are kept and printed, and deletion "
+    "is refused when no shard is attributable. _proves_rebuildable keeps its strict "
+    "all-shards contract, so the predicate is not silently weakened. In addition, 'skip the "
+    "validation set directory' now has a real implementation (protect() plus normalized paths).",
 )
 
 entry(
@@ -454,19 +452,24 @@ entry(
 )
 
 entry(
-    "E23", "每个修复都要有一个“改回去就会红”的测试", "已修",
+    "E23", "Every fix needs a test that goes red when the fix is reverted", "已修",
     [fn("tests/test_growth_trainable.py", "test_growth_guard_fails_when_reverted_to_zeros")],
-    "这一条不是代码错误，是流程缺口：仓库原有 11 个测试，没有一个检查“参数是否有梯度”，"
-    "所以 338M 死参数能一路通过所有检查。修复新增 7 个测试文件，每个都对应 00 里的一个编号，"
-    "并且都设计成“把修复改回旧行为就会失败”：test_growth_trainable 用 monkeypatch 把新行随机改成 0，"
-    "断言生长脚本拒绝落盘；test_no_decay_1d 同时测开启与关闭两个方向；test_val_disjoint 测三种路径写法；"
-    "test_eos_present 测无边界/有边界/显式放行；test_parallel_chunkwise_equiv 测两条路径的数值一致；"
-    "test_live_params 要求零参数统计逐元素精确。"
-    "2026-10-24 又补上两个此前空过/缺失的用例：F13 的尾部 eos 用例改成两片、每片 1.5M token"
-    "（旧 fixture 只有一片 45,000 token，旧前缀逻辑读一整片也能过；新 fixture 在旧逻辑下必然拒绝），"
-    "P2-10 的 _INDEX_CACHE 增加淘汰测试（插入 MAX+1 个 key，断言长度回到 MAX、最久未用的被淘汰、"
-    "刚用过的仍在；无界 dict 与 FIFO 都会红）。"
-    "这段引用的是其中最关键的一个：它证明 E04 的守卫真的会失败，而不是一个永远为真的装饰。",
+    "This one is not a code error but a process gap: the repository had 11 tests, and not one of "
+    "them checked 'does the parameter have a gradient', so 338M dead parameters passed every "
+    "check along the way. The fix adds 7 test files, each corresponding to an id in 00, and each "
+    "designed so that 'reverting the fix to the old behavior makes it fail': "
+    "test_growth_trainable monkeypatches the new rows to zero and asserts the growth script "
+    "refuses to write the checkpoint; test_no_decay_1d tests both directions; test_val_disjoint "
+    "tests three path spellings; test_eos_present tests no boundary / boundary / explicit "
+    "override; test_parallel_chunkwise_equiv tests the two paths numerically; test_live_params "
+    "requires the zero-parameter counting to be element-exact. 2026-10-24 added two cases that "
+    "previously passed vacuously or were missing: F13's tail-eos test now uses two 1.5M-token "
+    "shards (the old fixture had one 45,000-token shard, which the old prefix scan read in "
+    "full; the new fixture is rejected by the old logic), and P2-10's _INDEX_CACHE gained an "
+    "eviction test (insert MAX+1 keys and assert the length returns to MAX, the least recently "
+    "used entry is evicted and the recently used one survives; both an unbounded dict and FIFO "
+    "fail it). The block above is the most important one: it proves the E04 guard can really "
+    "fail, rather than being decoration that is always true.",
 )
 
 entry(
@@ -528,7 +531,8 @@ entry(
 EVIDENCE = {
     "E01": "验证方式：`tests/test_growth_trainable.py::test_growth_guard_fails_when_reverted_to_zeros` "
            "把 `NEW_ROW_INIT_STD` 改回 0，断言生长脚本返回 2 且不落盘；正常用例要求 rc∈{0,1} 且 "
-           "`model.safetensors` 存在。旧权重的实测基线是 338,120,704 个元素精确为 0，占 67.06%。",
+           "`model.safetensors` exists. The measured baseline for the old weights is "
+           "338,196,736 elements exactly equal to 0, i.e. 67.0786%.",
     "E02": "验证方式：同一测试把 `BLOCK_GATE` 改成 0，覆盖“中间层门控归零”的旧行为；正常路径要求 "
            "final_norm 的 `gamma_new` 全 0、中间层全 1。旧模型实测 41 个 `gamma_new` 张量全部为 0，"
            "这正是“宽度生长从未生效”的直接证据。",
@@ -572,15 +576,18 @@ EVIDENCE = {
            "就是 `require_eos: false`、热更新不会丢这个键；`tests/test_eos_present.py` 另测 "
            "`_FlatStage` 自身的三态。旧实现里 Stage 没有这个字段，parse_plan 直接丢掉它，"
            "任何测试都摸不到这条链路。",
-    "E13": "验证方式：`tests/test_producer_gc.py` 跑**真实产线**——现场训练一个小 tokenizer、执行 "
-           "build_flat_corpus、读它写出的 meta、调 gc_stage，断言 freed>0 且分片被删；"
-           "真实 pretrain_v2 布局用 6 来源 manifest + poetry_zh.npy + val + 被 exclude 的 skypile，"
-           "断言只删可归属分片，poetry_zh/val/skypile/manifest 全部保留；全部无主时拒绝；"
-           "`_proves_rebuildable` 对含无主分片的列表仍为 False（严格判据未被放宽）。"
-           "另测旧 meta（只有 sources+text_fields）仍可删、无任何证明仍拒绝、protect 过的目录拒绝。"
-           "旧测试（test_plan_gc 4b）手写了一个真实的产线从不生成的 meta，"
-           "所以“可重建”这件事在真实数据上从未成立过；round-2 的 probe 只复现了“全可归属”的"
-           "三个分片，漏掉真实目录里的第四个无主分片，所以 4.55 GB 仍然释放 0。",
+    "E13": "How it is verified: `tests/test_producer_gc.py` runs the **real production pipeline** - "
+           "train a small tokenizer on the spot, execute build_flat_corpus, read its meta, call "
+           "gc_stage, and assert freed>0 with the shards gone; the real pretrain_v2 layout uses "
+           "the six-source manifest + poetry_zh.npy + val + the excluded skypile, asserting that "
+           "only attributable shards are deleted and poetry_zh/val/skypile/manifest all remain; "
+           "the all-unattributable case refuses; `_proves_rebuildable` is still False for a list "
+           "containing an unattributable shard (the strict predicate is not relaxed). It also "
+           "covers the legacy meta (sources+text_fields only) and a protected directory. The old "
+           "test (test_plan_gc 4b) hand-wrote a meta the real pipeline never produces, so "
+           "'rebuildable' never held on real data; the round-2 probe copied only the three "
+           "attributable shards and missed the fourth, unattributable one, so the real stage "
+           "still freed 0.",
     "E14": "验证方式：`tests/test_val_disjoint.py` 用真的不同写法（os.path.relpath、尾斜杠、大小写）"
            "逐一触发拒绝；用两份 meta.json 声明同源（目录名不同）触发声明层；"
            "把验证集两行复制进训练集触发内容层；并断言验证集侧读到的是 val.ids.npy。"
@@ -621,16 +628,19 @@ EVIDENCE = {
             "`test_chunked_ce_splits_at_production_token_count` 在 n=32768 上记录 F.cross_entropy "
             "实际收到的切片，断言块数 >= 2、每块不超过预算、总量覆盖完整。"
             "只有数值层时，把 chunk 写死成 262144（即生产形状只切一块）也能通过。",
-    "E23": "验证方式：`cd code && python -m pytest tests -q` → **120 passed, 4 skipped**，"
-            "两个脚本式测试 `python tests/test_plan_gc.py` / `test_plan_pipeline.py` 单独跑也全过。"
-            "4 个 skip 是 test_build_scripts 在缺 `data_cache/chat_pack_v13/bpe_tokenizer.json` 时的"
-            "显式 skip，不是假通过。更关键的是反向验证："
-            "`test_growth_guard_fails_when_reverted_to_zeros` 把初始化改回全零时必须 rc=2；"
-            "`test_grad_coverage` 冻结参数时必须停机；`test_plan_eos` 去掉 require_eos 透传时必须红。"
-            "2026-10-24 补的两项也实测过 revert-red：F13 的两片 fixture 在旧前缀扫描下抛 ValueError；"
-            "P2-10 的无界 dict 版本在 `len(_INDEX_CACHE) == _INDEX_CACHE_MAX` 处失败，"
-            "FIFO 版本在“刚用过的条目仍保留”处失败。计数以本快照实测为准，"
-            "不再引用远端环境的历史数字。",
+    "E23": "How it is verified: `cd code && python -m pytest tests -q` -> **120 passed, 4 skipped**, "
+            "and the two script-style tests `python tests/test_plan_gc.py` / "
+            "`test_plan_pipeline.py` also pass when run individually. The 4 skips are explicit "
+            "skips in test_build_scripts when `data_cache/chat_pack_v13/bpe_tokenizer.json` is "
+            "missing, not false passes. More important is the reverse verification: "
+            "`test_growth_guard_fails_when_reverted_to_zeros` requires rc=2 when the init is set "
+            "back to zero; `test_grad_coverage` stops when a parameter is frozen; `test_plan_eos` "
+            "goes red when the require_eos pass-through is removed. The two 2026-10-24 additions "
+            "were also measured revert-red: F13's two-shard fixture raises ValueError under the "
+            "old prefix scan, and P2-10's unbounded-dict variant fails at "
+            "`len(_INDEX_CACHE) == _INDEX_CACHE_MAX` while the FIFO variant fails the "
+            "'recently used entry survives' assertion. Counts are measured on this snapshot, not "
+            "inherited from a remote environment.",
     "N01": "验证方式：`tests/test_gamma_reinit.py` 三个用例——22 个头的取值必须互不相同（重复即退化成按层）、"
             "半衰期单调且落在 128–8192 区间、非法 tau 范围必须抛 ValueError；"
             "再用 `reinit_gamma.py --dry-run` 在真实 checkpoint 上输出“20 层 × 22 头 = 440 个 gamma”与新旧分布。"

@@ -277,11 +277,12 @@ def test_odd_key_dim_is_rejected_at_construction():
 
 # ---------------------------------------------------------------- P2-10
 def test_index_cache_is_bounded_and_evicts_the_least_recently_used():
-    """P2-10：``_INDEX_CACHE`` 必须有界，且淘汰的是最久未用的条目。
+    """P2-10: ``_INDEX_CACHE`` must be bounded, and must evict the least recently used entry.
 
-    旧实现是无界 dict：一次 chunk_size/device 扫描会把 [C,C] 张量永久留在
-    进程里。回退成无界 dict 时，下面的 ``len == _INDEX_CACHE_MAX`` 立刻变红；
-    回退成 FIFO 时，“刚被用过的第一条仍保留、第二条被淘汰”会变红。
+    The old implementation was an unbounded dict: one chunk_size/device sweep left
+    [C,C] tensors in the process forever. Reverting to an unbounded dict makes the
+    ``len == _INDEX_CACHE_MAX`` assertion red immediately; reverting to FIFO makes
+    "the recently used first key survives and the second key is evicted" red.
     """
     from retnet_hf import retention_fast as RF
 
@@ -294,12 +295,12 @@ def test_index_cache_is_bounded_and_evicts_the_least_recently_used():
 
         first, second = (1, "cpu"), (2, "cpu")
         assert first in RF._INDEX_CACHE and second in RF._INDEX_CACHE
-        RF._index_tables(1, "cpu")                    # 让第一条变成 MRU
-        RF._index_tables(RF._INDEX_CACHE_MAX + 1, "cpu")   # 触发一次淘汰
+        RF._index_tables(1, "cpu")                    # make the first entry MRU
+        RF._index_tables(RF._INDEX_CACHE_MAX + 1, "cpu")   # trigger one eviction
 
         assert len(RF._INDEX_CACHE) == RF._INDEX_CACHE_MAX
-        assert first in RF._INDEX_CACHE, "淘汰掉了刚用过的条目（不是 LRU）"
-        assert second not in RF._INDEX_CACHE, "最久未用的条目没有被淘汰"
+        assert first in RF._INDEX_CACHE, "evicted the entry that was just used (not LRU)"
+        assert second not in RF._INDEX_CACHE, "the least recently used entry was not evicted"
     finally:
         RF._INDEX_CACHE.clear()
         RF._INDEX_CACHE.update(saved)

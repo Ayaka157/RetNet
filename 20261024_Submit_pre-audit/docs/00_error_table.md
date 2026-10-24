@@ -234,7 +234,7 @@ their current disposition is given item by item below, so that "only E/N were fi
 | P0-4 | The check the E07 comment claimed did not exist | Fixed: a real per-element callback (see E07) |
 | P0-5 | The documentation status table contradicted the README, and verify did not check it | Fixed: `fix_status.py` as the single source + verify item G |
 | P0-6 | The GC guard could not be satisfied by the producer | Fixed: producer proof + legacy `meta` + `prepare_pretrain_v2` manifest + attributable-only partial GC on the real `pretrain_v2` (see E13) |
-| P1-1 | The README test command and "56 passed" were not reproducible | Fixed: command changed to `cd code`; current count 120 passed / 4 skipped with a torch-enabled interpreter (the bare `python` here has no torch); the 5 out-of-scope files are explicitly excluded in conftest with an explanation |
+| P1-1 | The README test command and its old test count were not reproducible | Fixed: command changed to `cd code`; current count 120 passed / 4 skipped with a torch-enabled interpreter (the bare `python` here has no torch); the 5 out-of-scope files are explicitly excluded in conftest with an explanation |
 | P1-2 | E17 was only half fixed, run_task still used 3 | Fixed: single constant + argv tests for both branches (see E17) |
 | P1-3 | E06 wiring untested, `--decay_1d` could not be passed in, gamma buffer check absent, step-ratio assertion did not exist | Fixed: `build_parser` unit tests + the flag in both directions + buffer check + optimizer-group assertion; the false "step 100/1000" promise was removed |
 | P1-4 | E15's three specifications were mutually exclusive | Fixed: unified as "training-time selection off + offline eval_holdout"; docs/02 rewritten |

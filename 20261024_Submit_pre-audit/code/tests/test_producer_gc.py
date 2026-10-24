@@ -24,8 +24,9 @@ from retnet_hf.data import (StagePackedDataset, _manifest_shard_partition,
 
 SEQ = 8
 
-#: 真实 ``data_cache/pretrain_v2/manifest.json`` 的 6 个来源。分片命名是
-#: ``<source>_00000.npy``；``poetry_zh.npy`` 不在其中（真实目录里就有这个无主分片）。
+#: The six sources of the real ``data_cache/pretrain_v2/manifest.json``. Shards are
+#: named ``<source>_00000.npy``; ``poetry_zh.npy`` has no entry (the real directory
+#: contains this unattributable shard).
 _REAL_MANIFEST = {
     name: {"runs": [{"tokens": tokens, "docs": 1, "skip_docs": 0, "config": None,
                      "sec": 1.0}],
@@ -185,15 +186,15 @@ def test_gc_deletes_only_the_shards_the_manifest_covers(tmp_path: Path):
     ds = StagePackedDataset([{"name": "pretrain", "data_dir": str(d), "mode": "flat"}], SEQ)
     ds.set_stage(0)
     freed = ds.gc_stage(0)
-    assert freed > 0, "无主分片仍然挡住了可归属分片的回收"
+    assert freed > 0, "an unattributable shard still blocked reclamation of the provable ones"
     remaining = sorted(p.name for p in d.glob("*.npy"))
     assert remaining == ["fineweb_edu_val.npy", "unregistered_source_00000.npy"], \
-        f"只应保留 val 与无主分片，实际剩 {remaining}"
-    assert (d / "manifest.json").exists(), "证明文件本身不该被删"
+        f"only the val shard and the unattributable shard should remain, got {remaining}"
+    assert (d / "manifest.json").exists(), "the proof file itself must not be deleted"
 
 
 def test_gc_refuses_when_no_shard_is_attributable(tmp_path: Path):
-    """一条可归属分片都没有 -> 和旧行为一样拒绝（不能把无主数据当垃圾）。"""
+    """No attributable shard at all -> refuse as before (unattributable data is not garbage)."""
     d = tmp_path / "orphans"
     d.mkdir()
     _save_shard(d, "poetry_zh.npy", 8)
@@ -206,10 +207,11 @@ def test_gc_refuses_when_no_shard_is_attributable(tmp_path: Path):
 
 
 def test_gc_on_the_real_pretrain_v2_layout_keeps_poetry_zh(tmp_path: Path):
-    """按真实 pretrain_v2 的名字 + real manifest + plan 的 exclude 跑一遍。
+    """Run the real pretrain_v2 names + real manifest + the plan's exclude.
 
-    45 个可归属分片应被回收；``poetry_zh.npy``（manifest 里没有这个来源）、
-    ``*_val.npy``、被 exclude 的 ``skypile_*`` 与 ``manifest.json`` 都必须留下。
+    The 45 attributable shards must be reclaimed; ``poetry_zh.npy`` (no manifest
+    source), the ``*_val.npy`` shards, the excluded ``skypile_*`` shards and
+    ``manifest.json`` must all remain.
     """
     import numpy as np
     d = tmp_path / "pretrain_v2"
@@ -238,7 +240,7 @@ def test_gc_on_the_real_pretrain_v2_layout_keeps_poetry_zh(tmp_path: Path):
     assert freed > 0
     remaining = sorted(p.name for p in d.glob("*.npy"))
     assert remaining == ["fineweb_edu_val.npy", "poetry_zh.npy", "skypile_00000.npy"], \
-        f"实际剩 {remaining}"
+        f"actual remainder: {remaining}"
     assert (d / "manifest.json").exists()
 
 

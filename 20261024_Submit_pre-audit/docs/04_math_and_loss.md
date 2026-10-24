@@ -211,8 +211,14 @@ $$
 For every head, every position $t$ and every dimension pair $(2i,2i+1)$, define the frequency
 
 $$
-\theta_{t,i}=t\cdot 10000^{-i/(K/2)},\qquad i=0,\dots,K/2-1 .
+\theta_{t,i}=t\cdot 10000^{-i/(K/2-1)},\qquad i=0,\dots,K/2-1 .
 $$
+
+This is the implemented form: `inv_freq = 1.0 / (10000.0 ** torch.linspace(0.0, 1.0,
+steps=K // 2))` (`MultiScaleRetention.__init__`), so the exponent is `i/(K/2-1)`, not
+`i/(K/2)`; the frequencies are evenly spaced in log space from `1` to `1e-4` (`K=64` gives
+32 frequencies, the smallest `1e-4`). For `K=2` the single `linspace` step is `0`, i.e.
+frequency `1`.
 
 The rotation operator maps two adjacent dimensions to $R(\theta)(a,b)=(-b,a)$, hence
 
@@ -618,7 +624,11 @@ see `docs/03_architecture_changes.md`.
 
 ## 10. Training Objective (Minimal Set Relevant to Model Mathematics)
 
-- Optimizer: AdamW (8-bit, `adamw_bnb_8bit`), weight decay $0.1$, but **all 1-D parameters are not
+- Optimizer: the shipped v21 task config (`configs/tasks/v21_resume.json`) sets
+  `optim: adamw_bnb_8bit` (8-bit AdamW); the code default is HF's `adamw_torch`, because
+  `run_task.DEFAULTS["optim"] = None` and `--optim` is forwarded only when the task JSON sets it.
+  The v22 rescue task configs (`configs/tasks/v22_*.json`) omit `optim`, so a v22 run uses
+  `adamw_torch` unless the field is added. Weight decay is $0.1$, but **all 1-D parameters are not
   decayed** (`--no_decay_1d` is on by default), including $\gamma$ and the scale of each norm;
 - Learning rate: warmup + cosine down to `min_lr`; the plan file can be hot-edited (a change of
   the total step count that makes the LR jump upwards is rejected by default);

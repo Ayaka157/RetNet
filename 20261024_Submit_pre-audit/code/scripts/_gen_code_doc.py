@@ -594,16 +594,20 @@ EXPL["retnet_hf/data.py::StagePackedDataset.refresh_stage"] = E(
 )
 
 EXPL["retnet_hf/data.py::StagePackedDataset.gc_stage"] = E(
-    "删除第 i 段的数据文件并返回释放字节数。四条安全约束全部在**函数体里**执行，"
-    "不是文档承诺：只删本阶段登记的文件；目录被别的阶段引用时跳过；"
-    "目录被 protect() 登记为验证集时跳过；目录里必须有 meta.json 或 manifest.json 且能证明可重建。"
-    "可重建的证明认四种：rebuild_cmd（完整 argv）、source_ids、旧产线的 sources+text_fields，"
-    "以及 2026-10-24 新增的 prepare_pretrain_v2 manifest.json（真实 pretrain_v2 没有 meta.json，"
-    "旧检查让它永远释放 0 字节）。两种证明的删除范围不同：meta.json 是**目录级**声明，"
-    "删除本阶段登记的全部文件；manifest.json 只证明它列出的来源，所以通过 "
-    "_manifest_shard_partition 只删文件名对得上 <source>_ 的分片，其余无主文件保留并打印，"
-    "且至少有一个可归属分片才动手（一个都没有时仍拒绝）。"
-    "没有“两小时内可重建”的时间约束。",
+    "Deletes stage i's data files and returns the freed byte count. All four safety constraints "
+    "are executed in the body, not merely promised by the docstring: only files registered by "
+    "this stage are deleted; a directory referenced by another stage is skipped; a directory "
+    "registered through protect() as the validation set is skipped; and the directory must "
+    "contain meta.json or manifest.json that proves rebuildability. Four proofs are accepted: "
+    "rebuild_cmd (the full argv), source_ids, the legacy producer's sources+text_fields, and - "
+    "new on 2026-10-24 - the prepare_pretrain_v2 manifest.json (the real pretrain_v2 has no "
+    "meta.json at all, so the old check always freed 0 bytes). The two proofs have different "
+    "deletion scopes: meta.json is a directory-level declaration and deletes every file "
+    "registered by the stage, while manifest.json only proves the sources it lists, so only "
+    "shards whose name starts with a declared <source>_ prefix are deleted through "
+    "_manifest_shard_partition; unattributable files are kept and printed, and deletion is "
+    "refused when not a single shard is attributable. There is no 'rebuildable within two "
+    "hours' time bound.",
     ["E13"],
 )
 
@@ -883,15 +887,19 @@ EXPL["retnet_hf/train.py::GradCoverageCallback.check_now"] = E(
 )
 
 EXPL["retnet_hf/train.py::GradCoverageCallback.dead_stats"] = E(
-    "按元素汇总死梯度：返回 (无法解释的死元素, 总元素, 无法解释占比, 死元素总数)。"
-    "每个参数的死元素 = numel - 该参数最多被覆盖的非零元素数；再减去它自己的零权重元素数，"
-    "得到“权重非零、却没有任何信号”的部分——零权重是 E08 的已知死质量，不该重复计数。"
-    "逐参数相减而不是全局相减，这样 67% 全零的模型不能用自己的零质量把另一个被冻住的"
-    "张量盖住。embedding 等稀疏参数在钩子层已按参数判活。"
-    "**已知限制**：这是按数量相减，不是逐元素求交——若同一个张量的零权重元素与"
-    "“非零权重但无梯度”的元素恰好错开，仍可能少报。v21 上用逐元素掩码实测得到同样的 "
-    "24,768，但构造性反例仍能骗过它；精确版本需要为整个模型保存逐元素存活掩码"
-    "（本模型约 0.5 GB），在 8 GiB 目标上被否决。",
+    "Aggregates dead gradients per element and returns (unexplained dead elements, total "
+    "elements, unexplained share, total dead elements). For each parameter, dead = numel - the "
+    "largest number of elements that ever had a nonzero gradient; subtracting that parameter's "
+    "own zero-weight count leaves the part that is 'non-zero weight yet has no signal'. Zero "
+    "weights are the known dead mass of E08 and must not be counted twice. The subtraction is "
+    "per parameter, not global: otherwise a 67%-zero model could use its own zero mass to hide "
+    "another frozen tensor. Sparse parameters such as embedding are already judged at "
+    "parameter level by the hook. **Known limitation**: the subtraction is by count, not an "
+    "element-wise intersection - if a tensor's zero-weight elements and its "
+    "non-zero-weight-but-unsignalled elements happen to be disjoint, it can still under-report. "
+    "An element-wise mask probe on v21 gave the same 24,768, but a contrived tensor can defeat "
+    "the count method; the exact version would need a per-element liveness mask for the whole "
+    "model (about 0.5 GB here) and was rejected for the 8 GiB target.",
     ["E07"],
 )
 
@@ -976,25 +984,31 @@ EXPL["retnet_hf/data.py::_legacy_manifest_sources"] = E(
 )
 
 EXPL["retnet_hf/data.py::_proves_rebuildable"] = E(
-    "判断一份 meta.json / manifest.json 是否足以证明数据可重建（E13）：rebuild_cmd 或 "
-    "source_ids 直接认；旧产线只有 sources+text_fields 也认——字段名与通配符都在，"
-    "足以按同一口径重跑；2026-10-24 起再认 prepare_pretrain_v2 的 manifest.json，"
-    "并在给了 shard_names 时要求**全部分片**都能对上 manifest 里的来源前缀。"
-    "这个函数刻意保持严格：部分删除由 gc_stage 调 _manifest_shard_partition 完成，"
-    "不能为了“能删”把这里放宽，否则“目录里混进无主文件”就没人检查了。"
-    "旧实现只认前两个键，而当时的产线一个都不写，于是 GC 永远拒绝删除、"
-    "plan 里 6 个 gc:true 的阶段释放 0 字节；真实 pretrain_v2 更是只有 manifest.json。",
+    "Decides whether a meta.json / manifest.json is sufficient proof that the data can be "
+    "rebuilt (E13): rebuild_cmd or source_ids is accepted directly; the legacy producer's "
+    "sources+text_fields is also accepted because the field names and globs are there and the "
+    "same recipe can be rerun; since 2026-10-24 the prepare_pretrain_v2 manifest.json is "
+    "accepted too, and when shard_names is given **every** shard must match a declared source "
+    "prefix. The function deliberately stays strict: partial deletion is done by "
+    "_manifest_shard_partition from gc_stage, and this predicate must not be relaxed to make "
+    "deletion possible, otherwise a directory with unattributable files would pass unnoticed. "
+    "The old implementation accepted only the first two keys while the production pipeline "
+    "wrote neither, so GC always refused and the six gc:true stages of the plan freed 0 bytes; "
+    "the real pretrain_v2 has only manifest.json.",
     ["E13"],
 )
 
 EXPL["retnet_hf/data.py::_manifest_shard_partition"] = E(
-    "把待删分片按 prepare_pretrain_v2 的 manifest 分成「可归属」与「无主」两组（E13）。"
-    "manifest 证明的是它列出的来源（文件名前缀 <source>_）可以重建，不是整个目录："
-    "真实 data_cache/pretrain_v2 里还混着一个 poetry_zh.npy。旧实现要求全部分片都可归属，"
-    "否则整段拒绝，于是 45 个可证明的分片（4.55 GB）一个也删不掉，plan 的 gc:true 仍然释放 0。"
-    "这里只做分组、不修改证明标准：manifest 形状不合法时返回 None；gc_stage 只删 "
-    "attributable，无主文件保留并打印；一个可归属分片都没有时仍然拒绝。"
-    "_proves_rebuildable 继续要求全部分片可归属，严格判据没有被悄悄放宽。",
+    "Splits the shards being deleted into manifest-attributable and unattributable groups "
+    "(E13). The prepare_pretrain_v2 manifest proves that the sources it lists (file prefix "
+    "<source>_) can be rebuilt, not that the whole directory can: the real "
+    "data_cache/pretrain_v2 also contains poetry_zh.npy. The old implementation required every "
+    "shard to be attributable and otherwise refused the whole directory, so all 45 provable "
+    "shards (4.55 GB) stayed on disk and the plan's gc:true still freed 0. This helper only "
+    "partitions and does not change the proof standard: a malformed manifest returns None; "
+    "gc_stage deletes only the attributable shards and keeps/prints the rest; and it still "
+    "refuses when no shard is attributable. _proves_rebuildable keeps requiring every shard to "
+    "be attributable, so the strict predicate is not silently weakened.",
     ["E13"],
 )
 

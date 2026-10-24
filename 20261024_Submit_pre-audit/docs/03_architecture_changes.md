@@ -50,6 +50,10 @@ The current model was not produced by a single training run; it grew generation 
 | 272M | 20 | 1024 | 16 | 2048 | Width 768→1024 + depth 18→20 |
 | 0.5B | 20 | 1408 | 22 | 2816 | Width 1024→1408 |
 
+> The 100M/143M/272M rows and their growth methods are **first-draft records** (2026-10-20): the
+> snapshot ships no checkpoints for those generations, so they cannot be re-derived from this
+> tree. The 0.5B row is confirmed by the shipped `config.json` and by the measured state in §9.
+
 Methodologically, depth growth corresponds to Net2Net's identity-layer insertion (the new matrix is initialized to the identity matrix) [3]5 (§2.4);
 progressive deepening corresponds to StackBERT's segment-by-segment stacking [6]3 (§3); the multi-stage approach that trains only the newly added layers is described in MSLT [9]4 (§3);
 the line of work that parameterizes growth itself as a learnable linear operator is LiGO [10]3 (§3.1).
@@ -59,7 +63,7 @@ The growth in this project is a hand-written `state_dict` mapping, not a complet
 
 The original RetNet gives three equivalent formulations, among which chunkwise recurrent runs in parallel within a chunk and recurs between chunks [1]4 (§2.2).
 In this project, training along the **task configuration / launcher path** uses chunkwise (`run_task.py` passes
-`--mode chunkwise`, as `tasks/v21_resume.json` does), and the chunk size is taken from `chunk_size` in the task JSON;
+`--mode chunkwise`, as `configs/tasks/v21_resume.json` does), and the chunk size is taken from `chunk_size` in the task JSON;
 **when `train.py` is called directly the default is `--mode parallel`**, so to determine the actual mode you must look at the `chunkwise kernel` line
 in the log and at the `--mode` that was passed, not just at the documentation.
 Batched chunkwise is enabled by the environment variable `RETNET_FAST_CHUNKWISE=1` (the launcher's
@@ -76,7 +80,9 @@ and for GLA's chunkwise form see [2]5 (§4.2). This is a change at the implement
 The original RetNet uses xPos: in the complex domain it multiplies q and k by a rotation factor with exponential decay [1]3 (§2.1).
 This project keeps the same mathematical form but implements it with an equivalent real-valued two-dimensional rotation: each pair of adjacent components `(x0, x1)` is rotated to
 `(-x1, x0)` and then combined with `cos` and `sin` (`rotate_every_two`, `theta_shift`),
-with the frequency table generated as `10000^(-i/(key_dim/2))`. The xPos paper points out that rotation makes the inner product depend only on the relative angle, and that
+with the frequency table generated as `1 / 10000^(i/(key_dim/2 - 1))` for `i = 0 … key_dim/2 - 1`
+(`inv_freq = 1.0 / (10000.0 ** torch.linspace(0.0, 1.0, steps=self.key_dim // 2))`), so the exponent
+is `i/(key_dim/2 - 1)`, not `i/(key_dim/2)`, and the last frequency is `1e-4` at `key_dim=64`. The xPos paper points out that rotation makes the inner product depend only on the relative angle, and that
 once the exponential decay ζ is added, long-range inner products no longer oscillate strongly with the angle [12]3 (§3.2). This is therefore a **replacement of the implementation**,
 not a change of positional-encoding scheme.
 
@@ -102,6 +108,10 @@ i.e. roughly 19.5 tokens/parameter. This ratio refers to Chinchilla's compute-op
 count should be scaled proportionally [15]4 (§3). Note that this is a **budget reference**, not an architecture change;
 the actual non-zero parameters number 165,983,160, and the true ratio computed on non-zero
 parameters is about 59 tokens/parameter.
+
+> The 10.23B/9.81B token counts are **first-draft training-log records**, not derivable from this
+> snapshot (the logs and the data are not shipped). The parameter counts and the 59
+> tokens/non-zero-parameter ratio are re-measured from the shipped checkpoint (see §9).
 
 ## 9. The Actual State After Growth (A Consequence, Not a Design Goal)
 

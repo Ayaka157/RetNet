@@ -40,7 +40,7 @@
 
 The old implementation first built the entire new matrix with `torch.zeros`, then pasted the old weights into the top-left corner, so newly added rows and columns were both 0 at the same time. That combination creates a gradient deadlock: with new columns at 0, the gradient of the new rows' output is multiplied by 0; with new rows at 0, the upstream gradient received by the new columns is also multiplied by 0, so the two zeros are factors of each other's gradient and nothing moves exactly, from step 0 on. The fix changes only one side: new columns stay 0, because random new columns would immediately change the output of the old dimensions and break functional fidelity, and no gate can block that perturbation; new rows become N(0, NEW_ROW_INIT_STD). Random new rows give the new units a non-zero output first, so the downstream columns that 'read the new units' receive non-zero input at step 1 and start learning; once those columns become non-zero, the new rows themselves receive gradient at step 2. This is a self-healing cascade, not a deadlock. Functional fidelity still holds: the new columns are 0, so the new dimensions do not affect the output of the old dimensions. This behavior is guarded by the reverse case in `tests/test_growth_trainable.py`: with NEW_ROW_INIT_STD set back to 0, the growth script must refuse to write.
 
-How it is verified: `tests/test_growth_trainable.py::test_growth_guard_fails_when_reverted_to_zeros` sets `NEW_ROW_INIT_STD` back to 0 and asserts that the growth script returns 2 and does not write; the normal case requires rc in {0,1} and `model.safetensors` to exist. The measured baseline for the old weights is 338,120,704 elements exactly equal to 0, which is 67.06%.
+How it is verified: `tests/test_growth_trainable.py::test_growth_guard_fails_when_reverted_to_zeros` sets `NEW_ROW_INIT_STD` back to 0 and asserts that the growth script returns 2 and does not write; the normal case requires rc in {0,1} and `model.safetensors` to exist. The measured baseline for the old weights is 338,196,736 elements exactly equal to 0, which is 67.0786%.
 
 see [07][08][09][10]
 
@@ -551,21 +551,24 @@ see [16]
 
 **Status**: Fixed
 
-`retnet_hf/data.py` L512–L606
+`retnet_hf/data.py` L518–L616
 
 ```python
     def gc_stage(self, i: int) -> int:
-        """删除第 i 段的**数据文件**（已消费完才调）。返回释放字节数。
+        """Delete stage i's **data files** (call only after it has been consumed). Returns bytes freed.
 
-        安全约束（宁可少删也不能删错）：
-        1. 只删本阶段自己登记的文件，不 rm -rf 整个目录；
-        2. 该目录若被别的阶段引用，跳过；
-        3. 该目录若是验证集目录（``protect()`` 登记过），跳过；
-        4. 目录里必须有 ``meta.json``（新产线）或 ``manifest.json``（旧产线）
-           证明“可重建”（E13）。``meta.json`` 是目录级声明，删本阶段登记的全部
-           文件；``manifest.json`` 只证明它列出的来源，所以只删文件名对得上
-           ``<source>_`` 的分片，其余文件保留并打印——一个无主文件不能挡住
-           其余可证明分片的回收。
+        Safety constraints (rather under-delete than delete the wrong thing):
+        1. only delete files registered by this stage - never rm -rf the directory;
+        2. skip a directory referenced by another stage;
+        3. skip a validation-set directory (registered through ``protect()``);
+        4. the directory must contain ``meta.json`` (new producer) or
+           ``manifest.json`` (legacy producer) proving that the data can be
+           rebuilt (E13). ``meta.json`` is a directory-level declaration and
+           deletes every file registered by the stage; ``manifest.json`` proves
+           only the sources it lists, so only shards whose name matches
+           ``<source>_`` are deleted and the rest are kept and printed - one
+           unattributable file must not block the reclamation of the other
+           provable shards.
         """
         if not (0 <= i < len(self._specs)):
             return 0
@@ -605,7 +608,8 @@ see [16]
                     proof = cand
                     break
                 continue
-            # 旧产线证明只覆盖它列出的来源：只删可归属分片，其余保留。
+            # The legacy proof covers only the sources it lists: delete the
+            # attributable shards and keep the rest.
             parts = _manifest_shard_partition(obj, [p.name for p in targets])
             if parts is None:
                 continue
@@ -651,27 +655,32 @@ see [16]
         return freed
 ```
 
-`retnet_hf/data.py` L313–L339
+`retnet_hf/data.py` L314–L345
 
 ```python
 def _proves_rebuildable(meta: dict, shard_names=None) -> bool:
-    """``meta.json`` / ``manifest.json`` 是否足以证明这份数据可重建（E13）。
+    """Whether ``meta.json`` / ``manifest.json`` proves the data can be rebuilt (E13).
 
-    新产线写 ``rebuild_cmd``（完整 argv）与 ``source_ids``；旧产线只写了
-    ``sources`` + ``text_fields``（字段名与通配符都在，足以按同一口径重跑），
-    这种也要认——否则所有已经产出的包都会被判“不可重建”，GC 永远删不掉，
-    plan 依赖的磁盘回收一点都不会发生。
+    The new producer writes ``rebuild_cmd`` (the full argv) and ``source_ids``;
+    the legacy producer wrote only ``sources`` + ``text_fields`` (the field names
+    and globs are there, so the same recipe can be rerun), which must also be
+    accepted - otherwise every already-built pack is judged "not rebuildable",
+    GC never deletes anything, and the disk reclamation the plan relies on never
+    happens.
 
-    2026-10-24（P0-6 残留）：真实 ``data_cache/pretrain_v2`` 里**没有
-    meta.json**，它是 ``prepare_pretrain_v2.py`` 产的，只写 ``manifest.json``。
-    旧检查只看 meta.json，于是 plan_ddp2 那个 ``gc:true`` 的 flat 阶段仍然
-    释放 0 字节。现在第三种证明认这个 manifest，并且要求**要删的每个分片都能
-    对上 manifest 里的一个来源前缀**（``<source>_00000.npy``）：证明这些文件
-    确实是这套 manifest 的产物，而不是同目录里混进来的无主数据。
+    2026-10-24 (P0-6 residual): the real ``data_cache/pretrain_v2`` has **no
+    meta.json**; it is produced by ``prepare_pretrain_v2.py``, which writes only
+    ``manifest.json``. The old check looked at meta.json only, so the
+    ``gc:true`` flat stage in plan_ddp2 still freed 0 bytes. The third proof now
+    accepts this manifest and requires **every shard to delete to match a source
+    prefix** (``<source>_00000.npy``): it proves those files are the output of
+    this manifest, not unattributable data mixed into the same directory.
 
-    这个函数保持**严格**语义：给了 ``shard_names`` 就必须全部可归属。
-    部分删除由 ``gc_stage`` 调 ``_manifest_shard_partition`` 完成，不要为了
-    能删而把这里放宽——否则“目录里有无法归属的文件”这个事实就没人检查了。
+    This function deliberately stays **strict**: when ``shard_names`` is given,
+    every shard must be attributable. Partial deletion is done by ``gc_stage``
+    through ``_manifest_shard_partition``; do not relax this predicate just to
+    make deletion possible, or the fact that the directory contains
+    unattributable files would go unchecked.
     """
     if meta.get("rebuild_cmd") or meta.get("source_ids"):
         return True
@@ -683,24 +692,25 @@ def _proves_rebuildable(meta: dict, shard_names=None) -> bool:
     return parts is not None and not parts[1]
 ```
 
-`retnet_hf/data.py` L284–L310
+`retnet_hf/data.py` L284–L311
 
 ```python
 def _manifest_shard_partition(manifest, shard_names) -> tuple[list[str], list[str]] | None:
-    """把待删分片分成「manifest 可归属」与「无主」两组（P0-6）。
+    """Split the shards to delete into manifest-attributable and unattributable groups (P0-6).
 
-    ``prepare_pretrain_v2.py`` 的 ``manifest.json`` 证明的是它**列出的来源**
-    （每个 key 对应 ``<source>_00000.npy`` 这类分片）可以从源重建，而不是
-    整个目录。真实 ``data_cache/pretrain_v2`` 里除了 6 个来源的分片，还混着
-    一个 ``poetry_zh.npy``（没有对应 manifest 条目）。旧实现要求每个待删分片
-    都对上来源前缀，否则整段拒绝——于是 45 个可证明的分片（4.55 GB）一个也
-    删不掉，plan 的 ``gc: true`` 仍然释放 0 字节。
+    The ``manifest.json`` written by ``prepare_pretrain_v2.py`` proves that the
+    **sources it lists** can be rebuilt (each key corresponds to a
+    ``<source>_00000.npy``-style shard), not that the whole directory can. The
+    real ``data_cache/pretrain_v2`` also contains ``poetry_zh.npy``, which has no
+    manifest entry. The old implementation required every shard to be
+    attributable and otherwise refused the whole directory, so all 45 provable
+    shards (4.55 GB) stayed on disk and the plan's ``gc: true`` still freed 0.
 
-    这里只做分组、不修改证明标准：
+    This helper only partitions; it does not change the proof standard:
 
-    * 返回 ``(attributable, unattributable)``，元素是分片的 basename；
-    * manifest 形状不合法（不构成证明）时返回 ``None``；
-    * 归属判定与 ``_proves_rebuildable`` 相同，都是 ``<source>_`` 前缀。
+    * returns ``(attributable, unattributable)``, as basenames;
+    * returns ``None`` when the manifest shape is not a valid proof;
+    * attribution uses the same ``<source>_`` prefix as ``_proves_rebuildable``.
     """
     sources = _legacy_manifest_sources(manifest)
     if sources is None:

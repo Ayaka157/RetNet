@@ -2704,26 +2704,27 @@ def _legacy_manifest_sources(manifest) -> set[str] | None:
 
 Parses the manifest.json written by prepare_pretrain_v2.py: one key per source, each value carrying runs with tokens/docs/skip_docs and next_skip_docs. This is the only rebuildability proof available for that legacy pipeline (it never writes meta.json). Only the complete shape is accepted - every value a dict with a non-empty runs list, every run with positive tokens and an integer skip_docs - otherwise it returns None; a file merely named manifest.json is not a proof.
 
-### `_manifest_shard_partition` (L284–L310)
+### `_manifest_shard_partition` (L284–L311)
 
 **00 links**: E13
 
 ```python
 def _manifest_shard_partition(manifest, shard_names) -> tuple[list[str], list[str]] | None:
-    """把待删分片分成「manifest 可归属」与「无主」两组（P0-6）。
+    """Split the shards to delete into manifest-attributable and unattributable groups (P0-6).
 
-    ``prepare_pretrain_v2.py`` 的 ``manifest.json`` 证明的是它**列出的来源**
-    （每个 key 对应 ``<source>_00000.npy`` 这类分片）可以从源重建，而不是
-    整个目录。真实 ``data_cache/pretrain_v2`` 里除了 6 个来源的分片，还混着
-    一个 ``poetry_zh.npy``（没有对应 manifest 条目）。旧实现要求每个待删分片
-    都对上来源前缀，否则整段拒绝——于是 45 个可证明的分片（4.55 GB）一个也
-    删不掉，plan 的 ``gc: true`` 仍然释放 0 字节。
+    The ``manifest.json`` written by ``prepare_pretrain_v2.py`` proves that the
+    **sources it lists** can be rebuilt (each key corresponds to a
+    ``<source>_00000.npy``-style shard), not that the whole directory can. The
+    real ``data_cache/pretrain_v2`` also contains ``poetry_zh.npy``, which has no
+    manifest entry. The old implementation required every shard to be
+    attributable and otherwise refused the whole directory, so all 45 provable
+    shards (4.55 GB) stayed on disk and the plan's ``gc: true`` still freed 0.
 
-    这里只做分组、不修改证明标准：
+    This helper only partitions; it does not change the proof standard:
 
-    * 返回 ``(attributable, unattributable)``，元素是分片的 basename；
-    * manifest 形状不合法（不构成证明）时返回 ``None``；
-    * 归属判定与 ``_proves_rebuildable`` 相同，都是 ``<source>_`` 前缀。
+    * returns ``(attributable, unattributable)``, as basenames;
+    * returns ``None`` when the manifest shape is not a valid proof;
+    * attribution uses the same ``<source>_`` prefix as ``_proves_rebuildable``.
     """
     sources = _legacy_manifest_sources(manifest)
     if sources is None:
@@ -2740,29 +2741,34 @@ def _manifest_shard_partition(manifest, shard_names) -> tuple[list[str], list[st
 
 Splits the shards being deleted into manifest-attributable and unattributable groups (E13). The prepare_pretrain_v2 manifest proves that the sources it lists (file prefix <source>_) can be rebuilt, not that the whole directory can: the real data_cache/pretrain_v2 also contains poetry_zh.npy. The old implementation required every shard to be attributable and otherwise refused the whole directory, so all 45 provable shards (4.55 GB) stayed on disk and the plan's gc:true still freed 0. This helper only partitions and does not change the proof standard: a malformed manifest returns None; gc_stage deletes only the attributable shards and keeps/prints the rest; and it still refuses when no shard is attributable. _proves_rebuildable keeps requiring every shard to be attributable, so the strict predicate is not silently weakened.
 
-### `_proves_rebuildable` (L313–L339)
+### `_proves_rebuildable` (L314–L345)
 
 **00 links**: E13
 
 ```python
 def _proves_rebuildable(meta: dict, shard_names=None) -> bool:
-    """``meta.json`` / ``manifest.json`` 是否足以证明这份数据可重建（E13）。
+    """Whether ``meta.json`` / ``manifest.json`` proves the data can be rebuilt (E13).
 
-    新产线写 ``rebuild_cmd``（完整 argv）与 ``source_ids``；旧产线只写了
-    ``sources`` + ``text_fields``（字段名与通配符都在，足以按同一口径重跑），
-    这种也要认——否则所有已经产出的包都会被判“不可重建”，GC 永远删不掉，
-    plan 依赖的磁盘回收一点都不会发生。
+    The new producer writes ``rebuild_cmd`` (the full argv) and ``source_ids``;
+    the legacy producer wrote only ``sources`` + ``text_fields`` (the field names
+    and globs are there, so the same recipe can be rerun), which must also be
+    accepted - otherwise every already-built pack is judged "not rebuildable",
+    GC never deletes anything, and the disk reclamation the plan relies on never
+    happens.
 
-    2026-10-24（P0-6 残留）：真实 ``data_cache/pretrain_v2`` 里**没有
-    meta.json**，它是 ``prepare_pretrain_v2.py`` 产的，只写 ``manifest.json``。
-    旧检查只看 meta.json，于是 plan_ddp2 那个 ``gc:true`` 的 flat 阶段仍然
-    释放 0 字节。现在第三种证明认这个 manifest，并且要求**要删的每个分片都能
-    对上 manifest 里的一个来源前缀**（``<source>_00000.npy``）：证明这些文件
-    确实是这套 manifest 的产物，而不是同目录里混进来的无主数据。
+    2026-10-24 (P0-6 residual): the real ``data_cache/pretrain_v2`` has **no
+    meta.json**; it is produced by ``prepare_pretrain_v2.py``, which writes only
+    ``manifest.json``. The old check looked at meta.json only, so the
+    ``gc:true`` flat stage in plan_ddp2 still freed 0 bytes. The third proof now
+    accepts this manifest and requires **every shard to delete to match a source
+    prefix** (``<source>_00000.npy``): it proves those files are the output of
+    this manifest, not unattributable data mixed into the same directory.
 
-    这个函数保持**严格**语义：给了 ``shard_names`` 就必须全部可归属。
-    部分删除由 ``gc_stage`` 调 ``_manifest_shard_partition`` 完成，不要为了
-    能删而把这里放宽——否则“目录里有无法归属的文件”这个事实就没人检查了。
+    This function deliberately stays **strict**: when ``shard_names`` is given,
+    every shard must be attributable. Partial deletion is done by ``gc_stage``
+    through ``_manifest_shard_partition``; do not relax this predicate just to
+    make deletion possible, or the fact that the directory contains
+    unattributable files would go unchecked.
     """
     if meta.get("rebuild_cmd") or meta.get("source_ids"):
         return True
@@ -2776,7 +2782,7 @@ def _proves_rebuildable(meta: dict, shard_names=None) -> bool:
 
 Decides whether a meta.json / manifest.json is sufficient proof that the data can be rebuilt (E13): rebuild_cmd or source_ids is accepted directly; the legacy producer's sources+text_fields is also accepted because the field names and globs are there and the same recipe can be rerun; since 2026-10-24 the prepare_pretrain_v2 manifest.json is accepted too, and when shard_names is given **every** shard must match a declared source prefix. The function deliberately stays strict: partial deletion is done by _manifest_shard_partition from gc_stage, and this predicate must not be relaxed to make deletion possible, otherwise a directory with unattributable files would pass unnoticed. The old implementation accepted only the first two keys while the production pipeline wrote neither, so GC always refused and the six gc:true stages of the plan freed 0 bytes; the real pretrain_v2 has only manifest.json.
 
-### `_stage_open_key` (L342–L353)
+### `_stage_open_key` (L348–L359)
 
 **00 links**: E12, E19
 
@@ -2797,7 +2803,7 @@ def _stage_open_key(sp: dict) -> tuple:
 
 Every field an opened stage object actually depends on: name, data_dir, mode, weight, exclude and require_eos. Hot reload uses it to decide whether a cached object may be reused. The old implementation reused by (name, data_dir) only, dropping the last four fields, so changing weight/require_eos/mode/exclude on an already-open stage was silently ignored (P2-2/P0-3). steps/gc/min_shards are read by the callback and are not part of the object state, so they are deliberately not in the key.
 
-### `StagePackedDataset.__init__` (L367–L375)
+### `StagePackedDataset.__init__` (L373–L381)
 
 **00 links**: E12
 
@@ -2815,7 +2821,7 @@ Every field an opened stage object actually depends on: name, data_dir, mode, we
 
 Construction of the multi-stage dataset: stores seq_len, clears the spec and the stage cache, sets the active stage to 0, and then calls update_stages to build the stage list. Stages are opened lazily, so nothing is mmapped before its turn, which is what allows the next stage's data to be uploaded in the middle of training.
 
-### `StagePackedDataset.protect` (L377–L382)
+### `StagePackedDataset.protect` (L383–L388)
 
 **00 links**: E13, E14
 
@@ -2830,7 +2836,7 @@ Construction of the multi-stage dataset: stores seq_len, clears the spec and the
 
 Registers the directories (the validation set) that the GC must never delete, comparing them after normalization with provenance.norm_key. The training entry point calls it after computing val_path, and gc_stage consults this set before deleting. The old docstring described "skip the validation-set directory" as a safety constraint, but the function body contained no such check at all, so as soon as a plan stage had gc=true and pointed at the validation set, the validation set would be deleted outright.
 
-### `StagePackedDataset.update_stages` (L385–L444)
+### `StagePackedDataset.update_stages` (L391–L450)
 
 **00 links**: E12, E19
 
@@ -2899,7 +2905,7 @@ Registers the directories (the validation set) that the GC must never delete, co
 
 Replaces the stage list (called on plan hot reload). Whether an already-open stage object is reused is decided by _stage_open_key: only when all open-time fields (name/data_dir/mode/weight/exclude/require_eos) are unchanged. 2026-10-24 (P2-2/P0-3): the old implementation reused by (name, data_dir) only, so changing weight/require_eos/mode/exclude on an open stage was silently ignored - the plan file changed while training kept the old parameters. Now a changed key drops the cache; if the change touches the **active** stage it is reopened immediately so it takes effect now. The update is transactional: a failed reopen (for example require_eos: true on a boundary-free stream) raises and commits nothing, so the plan callback rejects that edit and keeps the old stage instead of crashing in the DataLoader one batch later.
 
-### `StagePackedDataset._open_stage` (L446–L466)
+### `StagePackedDataset._open_stage` (L452–L472)
 
 **00 links**: E12
 
@@ -2929,7 +2935,7 @@ Replaces the stage list (called on plan hot reload). Whether an already-open sta
 
 The single construction point for stage objects, shared by the cache and by hot reload. It resolves mode (auto checks for train.ids.npy), passes weight/exclude/require_eos to the concrete Stage class, and prints the stage name, resolved mode and row count on success. Keeping construction in one place is what makes 'which parameters were used to open this object' exactly comparable by _stage_open_key, so the cache and the hot-reload path cannot diverge.
 
-### `StagePackedDataset._stage` (L468–L473)
+### `StagePackedDataset._stage` (L474–L479)
 
 **00 links**: E12
 
@@ -2944,7 +2950,7 @@ The single construction point for stage objects, shared by the cache and by hot 
 
 Lazily opens stage i: a cache hit is returned directly, otherwise _open_stage builds it and stores it. Lazy opening is what allows the next stage's data to be uploaded while training runs; a construction failure is raised here, loudly, instead of surfacing later during sampling.
 
-### `StagePackedDataset.set_stage` (L475–L479)
+### `StagePackedDataset.set_stage` (L481–L485)
 
 **00 links**: E12
 
@@ -2958,7 +2964,7 @@ Lazily opens stage i: a cache hit is returned directly, otherwise _open_stage bu
 
 Switches the active stage. It first calls _stage to open the target stage ahead of time, so that a failure is raised right there, and then updates the active index. Opening early is essential: if the stage were opened only at the first data fetch, the failure would happen deep inside the training loop and leave only an uninformative IndexError on the spot.
 
-### `StagePackedDataset.stage_ready` (L482–L497)
+### `StagePackedDataset.stage_ready` (L488–L503)
 
 **00 links**: E13
 
@@ -2983,7 +2989,7 @@ Switches the active stage. It first calls _stage to open the target stage ahead 
 
 Decides whether stage i is usable right now, without raising an exception, returning only (bool, reason) so that the plan callback can decide whether to wait or to switch. It checks the index range, whether the stage can be opened, and whether the shard count has reached min_shards. This is the guard logic behind "keep using the current stage while the data is still transferring and retry every N steps".
 
-### `StagePackedDataset.refresh_stage` (L499–L510)
+### `StagePackedDataset.refresh_stage` (L505–L516)
 
 **00 links**: E19
 
@@ -3004,23 +3010,26 @@ Decides whether stage i is usable right now, without raising an exception, retur
 
 Rescans the directory of stage i and picks up newly arrived shards; it returns False if nothing changed. It only takes effect for stages that implement refresh (flat); packed stages are fixed. As with E19, refresh itself compares only the count, so a same-size replacement is not detected.
 
-### `StagePackedDataset.gc_stage` (L512–L606)
+### `StagePackedDataset.gc_stage` (L518–L616)
 
 **00 links**: E13
 
 ```python
     def gc_stage(self, i: int) -> int:
-        """删除第 i 段的**数据文件**（已消费完才调）。返回释放字节数。
+        """Delete stage i's **data files** (call only after it has been consumed). Returns bytes freed.
 
-        安全约束（宁可少删也不能删错）：
-        1. 只删本阶段自己登记的文件，不 rm -rf 整个目录；
-        2. 该目录若被别的阶段引用，跳过；
-        3. 该目录若是验证集目录（``protect()`` 登记过），跳过；
-        4. 目录里必须有 ``meta.json``（新产线）或 ``manifest.json``（旧产线）
-           证明“可重建”（E13）。``meta.json`` 是目录级声明，删本阶段登记的全部
-           文件；``manifest.json`` 只证明它列出的来源，所以只删文件名对得上
-           ``<source>_`` 的分片，其余文件保留并打印——一个无主文件不能挡住
-           其余可证明分片的回收。
+        Safety constraints (rather under-delete than delete the wrong thing):
+        1. only delete files registered by this stage - never rm -rf the directory;
+        2. skip a directory referenced by another stage;
+        3. skip a validation-set directory (registered through ``protect()``);
+        4. the directory must contain ``meta.json`` (new producer) or
+           ``manifest.json`` (legacy producer) proving that the data can be
+           rebuilt (E13). ``meta.json`` is a directory-level declaration and
+           deletes every file registered by the stage; ``manifest.json`` proves
+           only the sources it lists, so only shards whose name matches
+           ``<source>_`` are deleted and the rest are kept and printed - one
+           unattributable file must not block the reclamation of the other
+           provable shards.
         """
         if not (0 <= i < len(self._specs)):
             return 0
@@ -3060,7 +3069,8 @@ Rescans the directory of stage i and picks up newly arrived shards; it returns F
                     proof = cand
                     break
                 continue
-            # 旧产线证明只覆盖它列出的来源：只删可归属分片，其余保留。
+            # The legacy proof covers only the sources it lists: delete the
+            # attributable shards and keep the rest.
             parts = _manifest_shard_partition(obj, [p.name for p in targets])
             if parts is None:
                 continue
@@ -3108,7 +3118,7 @@ Rescans the directory of stage i and picks up newly arrived shards; it returns F
 
 Deletes stage i's data files and returns the freed byte count. All four safety constraints are executed in the body, not merely promised by the docstring: only files registered by this stage are deleted; a directory referenced by another stage is skipped; a directory registered through protect() as the validation set is skipped; and the directory must contain meta.json or manifest.json that proves rebuildability. Four proofs are accepted: rebuild_cmd (the full argv), source_ids, the legacy producer's sources+text_fields, and - new on 2026-10-24 - the prepare_pretrain_v2 manifest.json (the real pretrain_v2 has no meta.json at all, so the old check always freed 0 bytes). The two proofs have different deletion scopes: meta.json is a directory-level declaration and deletes every file registered by the stage, while manifest.json only proves the sources it lists, so only shards whose name starts with a declared <source>_ prefix are deleted through _manifest_shard_partition; unattributable files are kept and printed, and deletion is refused when not a single shard is attributable. There is no 'rebuildable within two hours' time bound.
 
-### `StagePackedDataset.active_index` (L609–L610)
+### `StagePackedDataset.active_index` (L619–L620)
 
 **00 links**: E12
 
@@ -3119,7 +3129,7 @@ Deletes stage i's data files and returns the freed byte count. All four safety c
 
 Returns the index of the currently active stage. Plan callbacks, logging, and diagnostics all rely on it to confirm "which segment is actually being trained right now", and it is itself read-only. An actual switch must go through set_stage, so that "open the target stage early" and "update the index" happen atomically and there is no half-finished state where the index has already changed but the data still cannot be opened.
 
-### `StagePackedDataset.files` (L612–L615)
+### `StagePackedDataset.files` (L622–L625)
 
 **00 links**: E13
 
@@ -3132,7 +3142,7 @@ Returns the index of the currently active stage. Plan callbacks, logging, and di
 
 Returns the list of files occupied by the currently active stage, for diagnostics and logging only; actual deletion must go through gc_stage. Splitting 'view' and 'delete' into two entry points is meant to stop some code path from calling files() and then unlinking directly, bypassing the same-directory check and the validation-set check inside gc_stage; in the previous round the entire corpus was deleted, and what was missing was exactly this single unified entry point.
 
-### `StagePackedDataset.active_name` (L618–L619)
+### `StagePackedDataset.active_name` (L628–L629)
 
 **00 links**: none
 
@@ -3143,7 +3153,7 @@ Returns the list of files occupied by the currently active stage, for diagnostic
 
 Return the name of the currently active stage, for logs, for printing by the plan callback, and for checkpoint metadata. It is recorded by name rather than by index because the plan file allows new stages to be inserted mid-training — once one is inserted, the index of the same corpus segment changes, and only the name still lines up with the historical logs, so that a later retrospective review does not mismatch records.
 
-### `StagePackedDataset.__len__` (L622–L623)
+### `StagePackedDataset.__len__` (L632–L633)
 
 **00 links**: E19
 
@@ -3154,7 +3164,7 @@ Return the name of the currently active stage, for logs, for printing by the pla
 
 Return the number of rows of the currently active stage, forwarding the result of _stage(len). Note that this value changes as the stage switches; HF's sampler caches it at the start of the epoch, so the index at the instant of the switch may be out of range and __getitem__ must take the modulo.
 
-### `StagePackedDataset.__getitem__` (L625–L635)
+### `StagePackedDataset.__getitem__` (L635–L645)
 
 **00 links**: E19
 
