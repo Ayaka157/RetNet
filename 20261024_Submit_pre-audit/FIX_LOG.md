@@ -829,6 +829,110 @@ C:\tools\miniconda3\envs\AI\python.exe 20261024_verification\probe_doc_refs.py
 ## Commit chain
 
 - pre-fix: `31dc3221652604505d95155bba78a5833e5f68a7`
+- post-fix: `86c442b9ac7883ec5fcea9092fa97368160421c7`
+
+---
+
+# Round 5 — one working directory for the run set (`DOC_CODE_CONSISTENCY_RECHECK.md`)
+
+**Baseline:** `86c442b9ac7883ec5fcea9092fa97368160421c7`. The recheck found one P1 documentation
+defect (F-10) and three P4 nits; no code or test defect.
+
+## F-10 — every path resolves from `code/` (P1) — FIXED
+
+- **Claim in the document:** commands “can be copied and run directly from `code/`”.
+- **What the code does:** `run_task.py` forwards `model_dir`/`output_dir` unchanged; `train.py`
+  resolves them from the process cwd; `plan.py` resolves plan `data_dir`/`val_dir` against
+  `ROOT = code/`; `eval_holdout.py` passes `--model` raw and rebases `--val-glob`/`--out` against
+  `ROOT = code/`. The old run set mixed `../configs/tasks/...` (cwd-relative) with
+  `checkpoints/...`, `data_cache/...`, `logs/...` (written as if root-relative), so from `code/`
+  the model/data paths resolved under `code/` and the commands failed.
+- **Decision:** keep `code/` as the single working directory and prefix every repository-root path
+  with `../`. This matches the code's `ROOT = code/` rebasing; choosing the repository root instead
+  would break `run_task.py`'s `train_script = retnet_hf/train.py` and still need `../` for the
+  plan-resolved data paths.
+- **Fix:**
+  - shipped v22 task configs: `model_dir`/`output_dir` → `../checkpoints/...`;
+  - shipped v22 plans: `data_dir`/`val_dir` → `../data_cache/...`;
+  - docs/02: every command uses `../checkpoints`, `../data_cache`, `../logs`; the redundant
+    `cd code` lines inside §2/§5.3/§5.4 are gone; the working-directory convention is stated once
+    at the top, together with the fact that the snapshot contains no `checkpoints/`/`data_cache/`/
+    `logs/` and those directories live in the deployment root.
+- **Files:** `configs/tasks/{v22_a1,v22_a2,v22_b,v22_p6}.json`,
+  `configs/tasks/plan_v22_{a1,a2,b,p6}.json`,
+  `docs/02_resume_plan_220cny.md`, `README.md`.
+- **Verification (executed in a deployment-shaped root):** copied `code/` (real directory, so
+  `Path(__file__).resolve()` stays inside the root), copied `configs/`, junctioned the real
+  `checkpoints/` and `data_cache/pretrain_v2`, created `data_cache/{rescue_m1,rescue_m2,rescue_m3,val_pack,chat_pack_v13}`
+  and `logs/`. From `code/`:
+  - all four `run_task.py --dry` runs exit 0 and print `../checkpoints/...`, `../configs/tasks/...`;
+  - path sweep: A1's input checkpoint exists; A2/B/P6 inputs are chained outputs with an existing
+    `../checkpoints/` parent; every output parent, plan file, plan `data_dir`, `val_dir`, eval
+    `--val-glob` target and `--out` parent exists; the P1 baseline model/val paths exist.
+  - `probe_f10_paths.py` → `F-10 DEPLOYMENT-LAYOUT CHECK PASS`;
+    `probe_f10_docs.py` → `F-10 / P4 DOC+CONFIG CHECKS PASS`.
+
+## P4-1 — B boundary LR precision — FIXED
+
+`Plan.lr_at(50,354)` on the shipped B plan is `3.185105…e-6`. docs/02's table now says `3.19e-6`
+and the note says `3.1851e-6`; `3.17e-6` is gone. The first boundary is `1.489727…e-5`, rounded in
+the table to `1.49e-5` and stated exactly in the note as `1.4897e-5`.
+
+## P4-2 — docs/03 K=2 edge — FIXED
+
+docs/03 §5 now states that `key_dim=2` gives a single `linspace` step (`0`), so the frequency is
+`1`, and the `i/(key_dim/2-1)` form applies for `key_dim>2`. docs/04 already had the same note.
+
+## P4-3 — historical v21 config plan path — FIXED + SCOPED
+
+`configs/tasks/v21_resume.json` now points at `../configs/tasks/plan_ddp2.json`, and its comment
+uses the same path. Its model/data paths and `plan_ddp2.json` remain the historical v21 layout;
+docs/02 and README state that the v21/plan_ddp2 pair is **comparison only** and not part of the
+executable run set (only the v22_* pairs are wired to the `../` convention).
+
+## Hardware and cost (current) — DOCUMENTED
+
+README and docs/02 §4 now carry the current hardware/cost table: 2× RTX Pro6000 ¥13.97/h (used by
+the plan), 1× RTX Pro6000 ¥6.98/h, 1× RTX 3090 ¥1.48/h, local RTX 3070/RTX 4090 Laptop free, and
+the ¥0.10/h no-GPU startup option. docs/02's unit price is explicitly tied to 2× RTX Pro6000.
+
+## Round-5 verification log
+
+```
+python verify.py
+  [A] 109   [B] 109/109   [D] 27/19/0   [E] 27/45   [F] 27/27
+  [G] 4 tables agree      [H] 23        [I] 78/78 files
+  PASS
+
+cd code
+AI-python -m pytest tests -q               → 120 passed, 4 skipped
+AI-python tests/test_plan_gc.py            → all pass
+AI-python tests/test_plan_pipeline.py      → all pass
+deployment-root --dry runs (a1/a2/b/p6)    → all rc=0; model/plan/out paths resolve
+probe_f10_paths.py                         → F-10 DEPLOYMENT-LAYOUT CHECK PASS
+probe_f10_docs.py                          → F-10 / P4 DOC+CONFIG CHECKS PASS
+probe_doc_consistency_r4.py                → ALL ROUND-4 DOC CHECKS PASS
+probe_doc_refs.py                          → only the known false positives
+```
+
+## Round-5 residual risk / open
+
+1. **The snapshot itself has no `checkpoints/`, `data_cache/` or `logs/`.** F-10 was verified in a
+   deployment-shaped root using the real checkpoint/data through junctions; it was not a real
+   training run.
+2. **The historical v21/plan_ddp2 pair is comparison-only.** Its plan field resolves, but its
+   model/data paths are not rewired to the current convention; this is stated in docs/02 and README.
+3. **`run_task.py` still resolves `plan` from the process cwd**, not from the config file's
+   directory. The `../configs/tasks/...` fields and the single-cwd rule are correct for the shipped
+   run set; a config-dir-relative resolver remains a possible future code improvement.
+4. **Hardware prices are current facts**, not historical measurements; the plan's ¥187 arithmetic
+   uses the ¥13.97/h rate for 2× RTX Pro6000.
+5. No runtime behavior, model code or test assertion changed in this round.
+
+## Commit chain
+
+- pre-fix: `86c442b9ac7883ec5fcea9092fa97368160421c7`
 - post-fix: this commit (see `git log -1` on `fix/20261024-verification-round2`).
+
 
 

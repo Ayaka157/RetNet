@@ -82,7 +82,9 @@ This project keeps the same mathematical form but implements it with an equivale
 `(-x1, x0)` and then combined with `cos` and `sin` (`rotate_every_two`, `theta_shift`),
 with the frequency table generated as `1 / 10000^(i/(key_dim/2 - 1))` for `i = 0 … key_dim/2 - 1`
 (`inv_freq = 1.0 / (10000.0 ** torch.linspace(0.0, 1.0, steps=self.key_dim // 2))`), so the exponent
-is `i/(key_dim/2 - 1)`, not `i/(key_dim/2)`, and the last frequency is `1e-4` at `key_dim=64`. The xPos paper points out that rotation makes the inner product depend only on the relative angle, and that
+is `i/(key_dim/2 - 1)`, not `i/(key_dim/2)`, and the last frequency is `1e-4` at `key_dim=64`.
+At `key_dim=2` the `linspace` has a single step (`0`), so the single frequency is `1`; the
+`i/(key_dim/2 - 1)` form applies for `key_dim>2`. The xPos paper points out that rotation makes the inner product depend only on the relative angle, and that
 once the exponential decay ζ is added, long-range inner products no longer oscillate strongly with the angle [12]3 (§3.2). This is therefore a **replacement of the implementation**,
 not a change of positional-encoding scheme.
 

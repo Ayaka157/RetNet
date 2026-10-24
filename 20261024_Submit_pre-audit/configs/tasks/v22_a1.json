@@ -1,7 +1,7 @@
 {
   "name": "v22_a1",
-  "model_dir": "checkpoints/retnet_500m_v21_export",
-  "output_dir": "checkpoints/retnet_500m_v22_a1",
+  "model_dir": "../checkpoints/retnet_500m_v21_export",
+  "output_dir": "../checkpoints/retnet_500m_v22_a1",
   "plan": "../configs/tasks/plan_v22_a1.json",
   "batch_size": 16, "mode": "chunkwise", "chunk_size": 64,
   "precision": "bf16", "grad_checkpoint": true, "compile": false,

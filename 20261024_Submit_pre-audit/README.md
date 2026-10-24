@@ -28,8 +28,9 @@ for each fix are written in `FIX_LOG.md` in the same directory, and the status t
     run_task.py                Task entry point
     scripts/                   growth, packaging, re-initialization, evaluation, doc generators
     tests/                     pytest cases + 2 script-style tests
-  configs/tasks/               Historical v21/plan_ddp2 configs (comparison), plus the executable
-                               v22 rescue run set: v22_a1.json, v22_a2.json, v22_b.json,
+  configs/tasks/               Historical v21/plan_ddp2 configs (comparison only; their paths are
+                               not wired to the current cwd convention), plus the executable v22
+                               rescue run set: v22_a1.json, v22_a2.json, v22_b.json,
                                v22_p6.json and plan_v22_a1.json, plan_v22_a2.json,
                                plan_v22_b.json, plan_v22_p6.json
   _audit_fixed/
@@ -114,6 +115,23 @@ C:\tools\miniconda3\envs\AI\python.exe tests\test_plan_pipeline.py # all passed 
   which looks like "the tests are broken". The reason for each exclusion is written in the conftest.
 - The 2 script-style tests are kept outside pytest, for the same reason, also written in the conftest.
 
+**Working directory for `docs/02`:** every command in the resume plan runs from `code/`. The
+repository root (one level up) holds `configs/`, `checkpoints/`, `data_cache/` and `logs/`; paths at
+that level are written `../...` in the plan, its configs and its commands.
+
+## Hardware and cost (current)
+
+| Setup | Price | Availability |
+|---|---:|---|
+| 2× RTX Pro6000 | ¥13.97/h | remote, via SSH; used by the v22 plan |
+| 1× RTX Pro6000 | ¥6.98/h | remote, not rented |
+| 1× RTX 3090 | ¥1.48/h | remote, not rented |
+| RTX 3070 | local/free | when the local machine is on |
+| RTX 4090 (Laptop) | local/free | via SSH; ask the owner |
+| No-GPU startup | ¥0.10/h | remote, no GPU (upload/download) |
+
+`docs/02` prices the plan at ¥13.97/h, i.e. 2× RTX Pro6000.
+
 ## Operational notes (behavior of the current code)
 
 | Scenario | Behavior |
@@ -141,8 +159,9 @@ C:\tools\miniconda3\envs\AI\python.exe tests\test_plan_pipeline.py # all passed 
 - **`FIX_LOG.md` is a manual fix record**, not a generated artifact; the code and tests are authoritative.
 - **Language**: all documents, document filenames, status values and verifier output are English.
   Code excerpts inside `docs/01_function_reference.md` and `docs/00F1_fix_matrix.md` are verbatim
-  source, so their comments/docstrings remain in the source language (Chinese); translating the
-  code itself was out of scope for this pass.
+  source: the round-3 additions are English, while comments/docstrings that predate this work
+  remain in the source language (Chinese). Operator-facing runtime log strings are Chinese to match
+  the existing logs.
 
 ## Document generation
 

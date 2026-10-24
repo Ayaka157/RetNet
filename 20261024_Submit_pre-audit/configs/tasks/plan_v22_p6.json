@@ -2,13 +2,13 @@
   "plan_version": 3,
   "seq_len": 2048,
   "stages": [
-    {"name": "sft_mix", "data_dir": "data_cache/chat_pack_v13", "mode": "packed",
+    {"name": "sft_mix", "data_dir": "../data_cache/chat_pack_v13", "mode": "packed",
      "steps": 1526, "gc": false}
   ],
   "lr": {"peak": 5e-6, "min": 5e-6, "warmup": 1},
   "save_steps": 500,
   "eval_steps": 500,
-  "val_dir": "data_cache/val_pack",
+  "val_dir": "../data_cache/val_pack",
   "min_free_gb": 20,
   "notes": "v22 P6: chat rehabilitation, 1,526 steps, constant 5e-6 LR; run set total 70,953."
 }

@@ -2,13 +2,13 @@
   "plan_version": 3,
   "seq_len": 2048,
   "stages": [
-    {"name": "rescue_m1", "data_dir": "data_cache/rescue_m1", "mode": "flat",
+    {"name": "rescue_m1", "data_dir": "../data_cache/rescue_m1", "mode": "flat",
      "steps": 3815, "gc": false, "min_shards": 34, "require_eos": true}
   ],
   "lr": {"peak": 3e-5, "min": 1e-5, "warmup": 50},
   "save_steps": 2000,
   "eval_steps": 2000,
-  "val_dir": "data_cache/val_pack",
+  "val_dir": "../data_cache/val_pack",
   "min_free_gb": 20,
   "notes": "v22 A2: gamma restoration; 3,815 steps; run set total 70,953."
 }

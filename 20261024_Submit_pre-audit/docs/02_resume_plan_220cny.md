@@ -5,6 +5,17 @@
 > **code behavior** has been rewritten against the current implementation, so the commands can be copied and run directly **from `code/`**
 > (the task/plan configs they use are shipped in `configs/tasks/`).
 >
+> **Working directory:** every command below runs from `code/` (from the repository root, `cd code` once).
+> The repository root holds `code/`, `configs/`, `checkpoints/`, `data_cache/` and `logs/`; paths at that
+> level are written `../...`. The shipped configs use the same convention: `plan` is
+> `../configs/tasks/...`, `model_dir`/`output_dir` are `../checkpoints/...`, and plan
+> `data_dir`/`val_dir` are `../data_cache/...`.
+>
+> The submitted snapshot contains only `code/`, `configs/` and `docs/`; `checkpoints/`,
+> `data_cache/` and `logs/` are the deployment-root directories that the operator creates or mounts
+> beside them. The path checks in this document therefore target the deployment root, not the
+> snapshot.
+>
 > What changed in this version (differences from the first draft):
 > 1. **E15 became "selection off during training + offline selection"**. The first draft said "keep `load_best_model_at_end`,
 >    it is a hard prerequisite", which is the opposite of the code; the code now has it off, and selection is done offline with `eval_holdout.py`.
@@ -15,7 +26,7 @@
 > 3. **E12's `require_eos: false` now really takes effect** (throughout the `Stage`/`parse_plan`/stage-dict chain,
 >    and an already-open stage is reopened when the plan changes it; an impossible edit is rejected transactionally).
 > 4. **Both context probes are implemented**; see §5.3 for the commands and output fields. No more "about 40 lines still to be written".
-> 5. **Test counts follow what this snapshot measured**: `cd code && python -m pytest tests -q` → 120 passed / 4 skipped.
+> 5. **Test counts follow what this snapshot measured**: from `code/`, `python -m pytest tests -q` → 120 passed / 4 skipped.
 > 6. Removed the quotation markers inside the §6 code block from the first draft (they used to slice the pseudo-code into prose).
 > 7. The staged budget is now an **executable four-run set** (A1, A2, B, P6) shipped in `configs/tasks/`;
 >    §4 reconciles the arithmetic (`7,629 + 3,815 + 57,983 + 1,526 = 70,953`) and states that each run
@@ -27,19 +38,19 @@
 
 | Fact | Status | Basis |
 |---|---|---|
-| Starting point is `checkpoints/retnet_500m_v21_export`: continue training, no shell shrink, no retraining, no growth | Plan premise | Local checkpoint, not included in the snapshot |
+| Starting point is `../checkpoints/retnet_500m_v21_export`: continue training, no shell shrink, no retraining, no growth | Plan premise | Local checkpoint, not included in the snapshot |
 | 338,196,736 of the nominal 504,179,896 parameters are exactly zero (67.0786 %) | **Measured in the main workspace; not re-measured in this snapshot** | `docs/03` §9 / `docs/04` §9 weight statistics; re-running the current `_preflight` once on the data machine settles it |
 | Layers 18/19 are d1024, not d1408 (mixed width 18×d768 + 2×d1024) | **Verified (first-draft audit note)** | Per-tensor live rows/live columns; this snapshot contains no weights, so the conclusion carries over |
 | Median live-head gamma: ep3 0.848 / v21 0.693 (half-life 4.21 / 1.89 tokens) | **Not re-verified in this snapshot** | First-draft safetensors scan; print the gamma distribution from `_preflight` before using `check_holdout` |
 | The previous round's held-out numbers were measured on `mode=parallel`, which is not the same function as the chunkwise training path | Fixed (E16/N04) | `eval_holdout.py` is now pinned to chunkwise; the old numbers can only serve as a delta baseline |
-| `val_dir` used to overlap the training data (chat_pack_v13 was 40% of sft_mix) | Fixed (E14) | Three-layer same-source check; this plan switches to a clean `data_cache/val_pack` |
+| `val_dir` used to overlap the training data (chat_pack_v13 was 40% of sft_mix) | Fixed (E14) | Three-layer same-source check; this plan switches to a clean `../data_cache/val_pack` |
 | Local unique Chinese tokens 1,247,202,821; total excluding skypile 2,307,246,540 | First-draft measurement, not re-verified in this snapshot | Sum of 62 npy headers |
 
 ---
 
 ## 1. Conclusion
 
-**Continue training on `checkpoints/retnet_500m_v21_export`; no shell shrink, no retraining, no growth.**
+**Continue training on `../checkpoints/retnet_500m_v21_export`; no shell shrink, no retraining, no growth.**
 **A budget of ¥187 (13.4 GPU hours, about 4.65B tokens, including 0.1B of chat rehabilitation) pushes the in-domain held-out
 (5-file weighted) from 3.5023 down to 3.15–3.30; I estimate a 60% chance of clearing the 3.2659 criterion.**
 **Training a 166M model from scratch does not fit inside ¥200**: local Chinese is only 1.247B, a 4.65B budget requires more than 2.7 passes over Chinese,
@@ -56,7 +67,7 @@ and no veto test can stop the loss early within the first 0.25B.
 | E08 | `_preflight` refuses when the live-parameter ratio is <95%, unless `--allow_dead_params` is given or it is within 2% of the monotone `ratio_ref` baseline | **Must pass `--allow_dead_params`** on the first run (the starting point has 33% live parameters); the baseline it writes is never lowered by a later admitted drop, and `output_dir` is only trusted under `--resume` | The plan's very first command exits with SystemExit |
 | E12 | A plan stage only lets a boundary-free flat stream through when it writes `require_eos: false`; the default is True | This plan's `pretrain_v2` has eos, so **do not write false**; any future boundary-free pack must write it explicitly | A boundary-free stream is trained silently (or a misconfigured false lets it through) |
 | E13 | `gc_stage` requires proof of rebuildability (`rebuild_cmd`/`source_ids`/`sources+text_fields`, or the `prepare_pretrain_v2` `manifest.json`). A `meta.json` proof is directory-scoped; a `manifest.json` proof deletes only shards whose name matches a declared source prefix, keeps and prints the rest, and refuses only when no shard is attributable. It also refuses to delete the validation-set directory | **`gc:false`** on every stage of this plan (there is only one copy of the data). The legacy `manifest.json` is accepted for the shards it can attribute (the real `pretrain_v2` has one unregistered `poetry_zh.npy`, which is kept) | The only copy is deleted after the first stage finishes and the later stages wait forever for data |
-| E14 | Three-layer same-source check for the validation set (path / declared source / row hashes) | Use `data_cache/val_pack` for `val_dir`; startup prints the number of scanned rows | eval_loss is contaminated, so both selection and the criterion are invalid |
+| E14 | Three-layer same-source check for the validation set (path / declared source / row hashes) | Use `../data_cache/val_pack` for `val_dir`; startup prints the number of scanned rows | eval_loss is contaminated, so both selection and the criterion are invalid |
 | E15 | **No selection** during training (`load_best_model_at_end=False`); checkpoints are saved purely by step count | Compare candidate checkpoints offline with the §5.4 commands after training | The contaminated eval_loss picks the wrong checkpoint |
 | E16/N04 | Evaluation is pinned to `mode=chunkwise` with the same `chunk_size` as training | Re-measure the P1 baseline with the current code; old numbers are only a delta reference | Training and evaluation are not the same function |
 | E17 | `save_total_limit` comes from the single constant 4 in `retnet_hf/defaults.py` | Write 4 explicitly in the task JSON; the plan branch also passes it | The best checkpoint is deleted by mtime rotation |
@@ -68,18 +79,19 @@ and no veto test can stop the loss early within the first 0.25B.
 `run_task.py` translates the switches above into argv; `--dry` lets you check this directly:
 
 ```powershell
-cd code
 python run_task.py --config ..\configs\tasks\v22_a1.json --dry
 ```
 
 > ⚠️ `--dry` prints the full command line. Confirm that it contains `--allow_dead_params`, `--save_total_limit 4`,
-> `--eval_batch_mult 2`, and that it does **not** contain `--decay_1d`.
+> `--eval_batch_mult 2`, and that it does **not** contain `--decay_1d`. It also prints
+> `--model_dir ../checkpoints/...` and `--plan ../configs/tasks/...`, both of which resolve from `code/`.
 
 > All commands in this document run from `code/`. The four task configs are in `../configs/tasks/`
 > (`v22_a1.json`, `v22_a2.json`, `v22_b.json`, `v22_p6.json`); each `plan` field points at its
 > sibling `plan_v22_*.json` through `../configs/tasks/`, because `run_task.py` resolves the plan
-> path from the process working directory. The `configs\tasks` directory is the single location
-> for both the historical v21/plan_ddp2 configs and these v22 configs.
+> path from the process working directory. `configs\tasks` is the single location for the configs.
+> The historical v21/plan_ddp2 pair is kept for comparison only and is **not** part of the executable
+> run set; only the v22_* pairs are wired to this `../` convention.
 
 ---
 
@@ -101,13 +113,13 @@ python run_task.py --config ..\configs\tasks\v22_a1.json --dry
 
 ### 3.2 The three mixture directories
 
-Build them with NTFS hard links (no extra space on the same volume); `_FlatStage` only globs top-level `*.npy`.
+Build them at `../data_cache/rescue_m1|m2|m3/` with NTFS hard links (no extra space on the same volume); `_FlatStage` only globs top-level `*.npy`.
 
 | Directory | File composition | Unique tokens | Chinese share |
 |---|---|---:|---:|
-| `data_cache/rescue_m1` | CFE×20 + wiki×4 + poetry×1 + fineweb×5 (0–4) + cosmo×3 (0–2) + math×1 (0) | 1,700,932,530 | 73.32% |
-| `data_cache/rescue_m2` | CFE×20 + wiki×4 + poetry×1 + fineweb×5 (5–9) + cosmo×5 (3–7) + math×2 (1–2) | 1,853,516,831 | 67.29% |
-| `data_cache/rescue_m3` | CFE×20 + wiki×4 + poetry×1 (pure Chinese anneal) | 1,247,202,821 | 100% |
+| `../data_cache/rescue_m1` | CFE×20 + wiki×4 + poetry×1 + fineweb×5 (0–4) + cosmo×3 (0–2) + math×1 (0) | 1,700,932,530 | 73.32% |
+| `../data_cache/rescue_m2` | CFE×20 + wiki×4 + poetry×1 + fineweb×5 (5–9) + cosmo×5 (3–7) + math×2 (1–2) | 1,853,516,831 | 67.29% |
+| `../data_cache/rescue_m3` | CFE×20 + wiki×4 + poetry×1 (pure Chinese anneal) | 1,247,202,821 | 100% |
 
 Usage: `A1+A2+B1 = 2.75B` goes through M1 (1.62 passes); `B2 = 1.3B` goes through M2 (0.70 passes); `B3 = 0.5B` goes through M3 (0.40 passes).
 
@@ -122,12 +134,12 @@ Usage: `A1+A2+B1 = 2.75B` goes through M1 (1.62 passes); `B2 = 1.3B` goes throug
 
 1. Concatenate the 5 `*val*.npy` files (excluding `skypile_val`) in order into a 1-D int16 array;
 2. Cut it into 2,178 rows × 2049 (`seq_len=2048`);
-3. Write `val.ids.npy` as 2-D `(2178, 2049)`; `val.wcode.npy` is all 1s (uint8);
+3. Write `../data_cache/val_pack/val.ids.npy` as 2-D `(2178, 2049)`; `val.wcode.npy` is all 1s (uint8);
 4. Put a `meta.json` in the directory containing `source_ids: ["pretrain_v2/*val*"]` —
    E14's declared-source layer uses it; if it is missing, that layer only prints "declared layer skipped".
 
 > This step has no script and is a **known gap** (see §9). After assembly, use
-> `python -c "import numpy as np; print(np.load('data_cache/val_pack/val.ids.npy', mmap_mode='r').shape)"`
+> `python -c "import numpy as np; print(np.load('../data_cache/val_pack/val.ids.npy', mmap_mode='r').shape)"`
 > to check the shape.
 
 ### 3.5 The hard gap in code corpora
@@ -140,7 +152,19 @@ so it can only hedge with weight inheritance and the 26.7% (M1) / 32.7% (M2) of 
 
 ## 4. Staged budget table
 
-Unit price (first-draft derivation): `¥13.97/h ÷ 3600 ÷ 110,000 tok/s = ¥35.28 / 1B token`;
+**Hardware and cost (current rental options).** This plan uses **2× RTX Pro6000 at ¥13.97/h**; the
+unit-price derivation below is for that setup.
+
+| Setup | Price | Availability |
+|---|---:|---|
+| 2× RTX Pro6000 | ¥13.97/h | remote, via SSH — **used by this plan** |
+| 1× RTX Pro6000 | ¥6.98/h | remote, not rented |
+| 1× RTX 3090 | ¥1.48/h | remote, not rented |
+| RTX 3070 | local/free | when the local machine is on |
+| RTX 4090 (Laptop) | local/free | via SSH; ask the owner |
+| No-GPU startup | ¥0.10/h | remote, no GPU (upload/download) |
+
+Unit-price derivation: `¥13.97/h ÷ 3600 ÷ 110,000 tok/s = ¥35.28 / 1B token`;
 including 10% for evaluation/checkpointing/restarts → **¥38.81 / 1B token**; 1 step = 2 GPUs × 16 × 2048 = **65,536 tokens**;
 1,000 steps = **¥2.58** (overhead included).
 
@@ -150,8 +174,8 @@ including 10% for evaluation/checkpointing/restarts → **¥38.81 / 1B token**; 
 | **A1** stop the bleeding + re-feed Chinese | no_decay_1d + 73% Chinese | 7,629 | 0.50B | 4e-5→1.2e-5, warm 100 | M1 | 1.39 | 19.4 | G1a/G1b/G1c |
 | **A2** gamma restoration | Live-head gamma ← ep3 values | 3,815 | 0.25B | 3e-5→1e-5, warm 50 | M1 | 0.69 | 9.7 | G2 |
 | **B1** main repair | Pull Chinese back | 30,518 | 2.00B | 3e-5→1.49e-5 | M1 | 5.56 | 77.6 | Global step 41,962: CFE ≤3.55 and avg ≤3.32 |
-| **B2** stabilize domains + cool down | English/math do not regress | 19,836 | 1.30B | 1.49e-5→3.17e-6 | M2 | 3.61 | 50.4 | avg ≤3.30; fineweb/cosmo degradation vs P1 ≤0.10 |
-| **B3** in-domain anneal | Pure Chinese, LR down to the floor | 7,629 | 0.50B | 3.17e-6→2e-6 | M3 | 1.39 | 19.4 | avg ≤3.27 |
+| **B2** stabilize domains + cool down | English/math do not regress | 19,836 | 1.30B | 1.49e-5→3.19e-6 | M2 | 3.61 | 50.4 | avg ≤3.30; fineweb/cosmo degradation vs P1 ≤0.10 |
+| **B3** in-domain anneal | Pure Chinese, LR down to the floor | 7,629 | 0.50B | 3.19e-6→2e-6 | M3 | 1.39 | 19.4 | avg ≤3.27 |
 | **P5** wrap-up | Full-domain evaluation + offline selection + export verification | — | eval | — | — | 0.20 | 2.8 | `verify_export` key names clean; loss not NaN; parameter count and live parameters printed together |
 | **P6** chat rehabilitation | Preserve the output format | 1,526 | 0.10B | 5e-6 constant | `chat_pack_v13` (packed, val excluded) | 0.28 | 4.0 | Two exports: `heldout/` and `chat/`; re-measure held-out after P6 and report it separately |
 | **Restarts/compile** | One warmup per each of 4 runs | — | — | — | — | 0.15 | 2.1 | — |
@@ -161,7 +185,7 @@ including 10% for evaluation/checkpointing/restarts → **¥38.81 / 1B token**; 
 
 > The B1–B3 rows are **one** run with a single cosine (`plan_v22_b.json`: 3e-5 → 2e-6 over
 > 57,983 steps, warmup 150). The LR cells above are `Plan.lr_at` at the stage boundaries
-> (≈1.49e-5 after B1, ≈3.17e-6 after B2), not three independent restarts; A1, A2 and P6 are
+> (1.4897e-5 after B1, 3.1851e-6 after B2), not three independent restarts; A1, A2 and P6 are
 > separate runs and do restart their schedules (their `lr` blocks match the table).
 
 **Run set and plan files.** The staged table is split into four short runs, because each run
@@ -170,12 +194,12 @@ task and plan files below are shipped in `configs/tasks/`. Commands run from `co
 `run_task.py` resolves the `plan` field from that working directory, which is why the shipped
 value starts with `../configs/tasks/`.
 
-| Run | Task config | Plan file | Stages (steps) | Run total | LR schedule | Model chain |
-|---|---|---|---:|---:|---|---|
-| A1 | `configs/tasks/v22_a1.json` | `plan_v22_a1.json` | rescue_m1 7,629 | 7,629 | 4e-5 → 1.2e-5, warmup 100 | `v21_export` → `_v22_a1` |
-| A2 | `configs/tasks/v22_a2.json` | `plan_v22_a2.json` | rescue_m1 3,815 | 3,815 | 3e-5 → 1e-5, warmup 50 | `_v22_a1` → `_v22_a2` |
-| B | `configs/tasks/v22_b.json` | `plan_v22_b.json` | B1 30,518 + B2 19,836 + B3 7,629 | 57,983 | 3e-5 → 2e-6, warmup 150 | `_v22_a2` → `_v22_b` |
-| P6 | `configs/tasks/v22_p6.json` | `plan_v22_p6.json` | chat_pack_v13 (packed) 1,526 | 1,526 | 5e-6 constant | `_v22_b` → `_v22_p6` |
+| Run | Task config | Plan file | Stages (steps) | Run total | LR schedule | Model chain (under ../checkpoints/) |
+|---|---|---|---|---:|---:|---|
+| A1 | ../configs/tasks/v22_a1.json | ../configs/tasks/plan_v22_a1.json | rescue_m1 7,629 | 7,629 | 4e-5 → 1.2e-5, warmup 100 | 21_export → _v22_a1 |
+| A2 | ../configs/tasks/v22_a2.json | ../configs/tasks/plan_v22_a2.json | rescue_m1 3,815 | 3,815 | 3e-5 → 1e-5, warmup 50 | _v22_a1 → _v22_a2 |
+| B | ../configs/tasks/v22_b.json | ../configs/tasks/plan_v22_b.json | B1 30,518 + B2 19,836 + B3 7,629 | 57,983 | 3e-5 → 2e-6, warmup 150 | _v22_a2 → _v22_b |
+| P6 | ../configs/tasks/v22_p6.json | ../configs/tasks/plan_v22_p6.json | chat_pack_v13 (packed) 1,526 | 1,526 | 5e-6 constant | _v22_b → _v22_p6 |
 | **Total** | | | | **70,953** | | |
 
 The arithmetic is `7,629 (A1) + 3,815 (A2) + 57,983 (B1+B2+B3) + 1,526 (P6) = 70,953`. The
@@ -184,7 +208,7 @@ not a single Trainer `global_step`: each run starts its counter at 0 and loads t
 `output_dir` as `model_dir` with `resume: false`. Only B contains three plan stages; A1, A2 and P6
 contain one each.
 
-The B plan (`configs/tasks/plan_v22_b.json`) is the largest one and shows every schema field; the
+The B plan (`../configs/tasks/plan_v22_b.json`) is the largest one and shows every schema field; the
 other three use the same schema with one stage and their own `lr` block:
 
 ```json
@@ -192,30 +216,30 @@ other three use the same schema with one stage and their own `lr` block:
   "plan_version": 3,
   "seq_len": 2048,
   "stages": [
-    {"name": "rescue_m1", "data_dir": "data_cache/rescue_m1", "mode": "flat",
+    {"name": "rescue_m1", "data_dir": "../data_cache/rescue_m1", "mode": "flat",
      "steps": 30518, "gc": false, "min_shards": 34, "require_eos": true},
-    {"name": "rescue_m2", "data_dir": "data_cache/rescue_m2", "mode": "flat",
+    {"name": "rescue_m2", "data_dir": "../data_cache/rescue_m2", "mode": "flat",
      "steps": 19836, "gc": false, "min_shards": 37},
-    {"name": "rescue_m3", "data_dir": "data_cache/rescue_m3", "mode": "flat",
+    {"name": "rescue_m3", "data_dir": "../data_cache/rescue_m3", "mode": "flat",
      "steps": 7629,  "gc": false, "min_shards": 25}
   ],
   "lr": {"peak": 3e-5, "min": 2e-6, "warmup": 150},
   "save_steps": 2000,
   "eval_steps": 2000,
-  "val_dir": "data_cache/val_pack",
+  "val_dir": "../data_cache/val_pack",
   "min_free_gb": 20,
   "notes": "v22 B run: B1+B2+B3 = 57,983 steps; the four-run total is 70,953 (A1 7,629 + A2 3,815 + B 57,983 + P6 1,526)."
 }
 ```
 
-Example task config (`configs/tasks/v22_a1.json`); A2/B/P6 differ only in `name`, `model_dir`,
+Example task config (`../configs/tasks/v22_a1.json`); A2/B/P6 differ only in `name`, `model_dir`,
 `output_dir`, and `plan`:
 
 ```json
 {
   "name": "v22_a1",
-  "model_dir": "checkpoints/retnet_500m_v21_export",
-  "output_dir": "checkpoints/retnet_500m_v22_a1",
+  "model_dir": "../checkpoints/retnet_500m_v21_export",
+  "output_dir": "../checkpoints/retnet_500m_v22_a1",
   "plan": "../configs/tasks/plan_v22_a1.json",
   "batch_size": 16, "mode": "chunkwise", "chunk_size": 64,
   "precision": "bf16", "grad_checkpoint": true, "compile": false,
@@ -253,9 +277,8 @@ the remaining 4B will not reach the criterion either, and we must stop on the sp
 ### 5.3 The two probes (implemented; the commands run as-is)
 
 ```powershell
-cd code
-python scripts/eval_holdout.py --model checkpoints/retnet_500m_v22_a1 --tag a1_end `
-  --val-glob "data_cache/val_pack/*.npy" --seq-len 2048 --chunk-size 64 `
+python scripts/eval_holdout.py --model ..\checkpoints\retnet_500m_v22_a1 --tag a1_end `
+  --val-glob "../data_cache/val_pack/*.npy" --seq-len 2048 --chunk-size 64 `
   --by-position --ctx-ablation --ctx 256
 ```
 
@@ -279,15 +302,14 @@ python scripts/eval_holdout.py --model checkpoints/retnet_500m_v22_a1 --tag a1_e
 After training ends, run one identical-protocol evaluation per candidate checkpoint, then compare:
 
 ```powershell
-cd code
-foreach ($ck in Get-ChildItem checkpoints\retnet_500m_v22_b\checkpoint-*) {
+foreach ($ck in Get-ChildItem ..\checkpoints\retnet_500m_v22_b\checkpoint-*) {
   python scripts/eval_holdout.py --model $ck.FullName --tag $ck.Name `
-    --val-glob "data_cache/val_pack/*.npy" --seq-len 2048 --chunk-size 64 `
-    --out logs/holdout_eval.jsonl
+    --val-glob "../data_cache/val_pack/*.npy" --seq-len 2048 --chunk-size 64 `
+    --out ..\logs\holdout_eval.jsonl
 }
 ```
 
-`logs/holdout_eval.jsonl` holds one candidate per line; pick the smallest, weighted by `loss` and `tokens`.
+`../logs/holdout_eval.jsonl` holds one candidate per line; pick the smallest, weighted by `loss` and `tokens`.
 **There is no one-shot script**, which is a known gap (§9); this is more honest than letting the training loop auto-select on a contaminated eval_loss.
 
 ### 5.5 When G1c's item (2) fails
@@ -365,7 +387,7 @@ if plan_file_parse_error or total_steps decreased mid-run:  stop_graceful()
 | **G2** (0.75B) | ¥30.5 | ¥189 | **B. Skip gamma restoration, cut the B segment from 3.8B to 3.2B** (M1 2.0B + M2 1.2B, no B3): 3.2B × ¥38.81 = ¥124.2, plus A's ¥30.5, P1/P5/restarts ¥5.5, P6 ¥4.0 → total spend ≈¥164, leaving ¥56 untouched. The criterion becomes "release as long as it is below 3.5023 and not below 3.35". |
 
 **Minimum deliverable** (holds no matter which branch we stop on):
-1. `checkpoints/retnet_500m_v21_export` (3.5023) — the best exportable weights that exist;
+1. `../checkpoints/retnet_500m_v21_export` (3.5023) — the best exportable weights that exist;
 2. this snapshot: code and documentation that fix E01–E23/N01–N04, **each with a test that can fail**;
 3. a measured slope table: ¥/1B, nat/0.5B, the `Δ_ctx` baseline. The next round continues the arithmetic from this table.
 
@@ -388,7 +410,7 @@ if plan_file_parse_error or total_steps decreased mid-run:  stop_graceful()
 | eos density | 0.071% | First-draft measurement | 35,480 / 50,000,000 |
 | Live-head gamma (ep3 / v21) | 0.848 / 0.693 | First-draft measurement | First 12 heads per layer, median of 240 values over 20 layers |
 | Dead parameters | 338,196,736 (67.0786%) | Measured in the main workspace (`docs/03` §9 / `docs/04` §9) | Re-running the current `_preflight` once on the data machine re-confirms it |
-| held-out baseline | 3.5023 | `logs/holdout_eval.jsonl` `v21_final` | Weighted over 4,454,400 tokens |
+| held-out baseline | 3.5023 | `../logs/holdout_eval.jsonl` `v21_final` | Weighted over 4,454,400 tokens |
 | Criterion | 3.2659 | Given in the first draft | — |
 | Required delta | −0.2364 | Derived | 3.2659 − 3.5023 |
 | Chinese repetition passes | 2.72 | Derived | 3.391 / 1.2472 |
@@ -412,15 +434,15 @@ if plan_file_parse_error or total_steps decreased mid-run:  stop_graceful()
 ## Appendix A: Startup SOP
 
 0. **First check whether this machine has torch**: if not, only build links / assemble val / change code, and leave torch-dependent verification to the cloud machine.
-1. **Build the mixtures (local, ¥0)**: hard-link to `data_cache/rescue_m1|m2|m3/` per §3.2 and
+1. **Build the mixtures (local, ¥0)**: hard-link to `..\data_cache\rescue_m1|m2|m3/` per §3.2 and
    count the shards: 34 / 37 / 25 `.npy` files.
 2. **Assemble `val_pack`**: §3.4, 5 shards → 2,178 rows × 2049; `val.wcode.npy` all 1s; write `meta.json`.
-3. **Run the tests (local CPU is enough)**: `cd code && python -m pytest tests -q` → 120 passed / 4 skipped;
+3. **Run the tests (local CPU is enough)**: from `code/`, `python -m pytest tests -q` → 120 passed / 4 skipped;
    then run `python tests/test_plan_gc.py` and `test_plan_pipeline.py` manually.
 4. **First thing on the machine (5 minutes)**: `nvidia-smi`; confirm the unit price is still ≤¥14.5/h;
-   load from `v21_export`, run 3 steps, and print `params` and `live=(p!=0).sum()`.
+   load from `../checkpoints/retnet_500m_v21_export`, run 3 steps, and print `params` and `live=(p!=0).sum()`.
    **Add `--allow_dead_params`**, otherwise `_preflight` refuses as expected.
-5. **P1 baseline**: `python scripts/eval_holdout.py --model checkpoints/retnet_500m_v21_export --tag v22_baseline --by-position --ctx-ablation`
+5. **P1 baseline** (from `code/`): `python scripts/eval_holdout.py --model ..\checkpoints\retnet_500m_v21_export --tag v22_baseline --val-glob "../data_cache/val_pack/*.npy" --seq-len 2048 --chunk-size 64 --by-position --ctx-ablation`
    (the current code is pinned to chunkwise).
 6. **A1 → A2 → B → P6**: four runs from `code/`, in order:
    `python run_task.py --config ..\configs\tasks\v22_a1.json`, then `..\configs\tasks\v22_a2.json`,
