@@ -30,7 +30,7 @@ The principle for this round of fixes is that every guard must be provably able 
 | E10 | P0 | Pack-building calls did not pass `--add-eos`, the `auto` field leaked into metadata | Fixed | explicit `--add-eos` in the call string + body field + fail fast |
 | E11 | P0 | Built 16K packs knowing there were no boundaries | Fixed | any source with `add_eos=false` is rejected |
 | E12 | P0 | Flat row slicing had no document boundaries, the `require_eos` pass-through was a broken chain | Fixed | `Stage.require_eos` through the whole chain + spot checks |
-| E13 | P0 | GC deleted the only copy without checking whether it was rebuildable | Fixed | producer writes the proof; `gc_stage` accepts 4 proof forms incl. legacy `manifest.json`; validation set protected |
+| E13 | P0 | GC deleted the only copy without checking whether it was rebuildable | Fixed | producer writes the proof; `gc_stage` accepts 4 proof forms incl. legacy `manifest.json` and deletes only manifest-attributable shards; validation set protected |
 | E14 | P0 | `val_dir` overlapped the training data | Fixed | three-layer check: path + declared provenance + row content |
 | E15 | P0 | Best checkpoint chosen on a contaminated `eval_loss` | Fixed | training-time selection disabled; offline `eval_holdout.py` |
 | E16 | P0 | parallel did two extra normalizations, not equivalent to chunkwise | Fixed | removed the two private normalizations |
@@ -40,7 +40,7 @@ The principle for this round of fixes is that every guard must be provably able 
 | E20 | P1 | plan branch did not pass `eval_batch_mult` | Fixed | passed in both branches |
 | E21 | P1 | recurrent looped token by token | Fixed | `tgt_len==1` fast path (including a test that it really took the fast path) |
 | E22 | P1 | `logits.float()` materialized `[B,L,V]` | Fixed | chunking by byte budget + chunk-count assertion at the production shape |
-| E23 | P2 | No test checked whether parameters receive gradients | Fixed | 7 new test files; every **code** fix has a case that goes red when reverted |
+| E23 | P2 | No test checked whether parameters receive gradients | Fixed | 7 new test files; every **code** fix has a case that goes red when reverted, incl. the F13 tail-eos and P2-10 LRU cases |
 | N01 | P0 | `reinit_gamma` worked per layer instead of per head | Fixed | per-head `build_gamma` + shard merge + key-set assertion |
 | N02 | P1 | gamma median computed with dead heads mixed in | Documentation correction | the report now gives both "all heads" and "live heads" figures |
 | N03 | P1 | Layer width for layers 18/19 measured on the wrong basis | Documentation correction | per-tensor live row/column statistics |
@@ -122,13 +122,19 @@ The first fix required `rebuild_cmd`/`source_ids`, but the producer never wrote 
 became "never deleting anything", and the 6 `gc:true` stages in the plan freed 0 bytes.
 Now the producer writes argv plus `rebuild_cmd` and `source_ids` into meta; GC accepts four kinds of proof:
 `rebuild_cmd`, `source_ids`, the legacy producer's `sources+text_fields`, and — since 2026-10-24 — the
-`manifest.json` written by `prepare_pretrain_v2.py` (the real `data_cache/pretrain_v2` has no `meta.json` at all,
-so the historical `gc:true` stage still freed 0). The manifest proof also requires every shard being deleted to
-match a declared source prefix (`<source>_00000.npy`), so an unregistered file in the same directory blocks the
-deletion instead of being swept away. `protect()` registers the validation set directory, and `gc_stage` refuses
-to delete it using the normalized path (the old docstring said so, the function body did not).
-`tests/test_producer_gc.py` runs the real producer loop end to end, and covers the legacy manifest, the
-unregistered-shard refusal, and the malformed-manifest cases.
+`manifest.json` written by `prepare_pretrain_v2.py` (the real `data_cache/pretrain_v2` has no `meta.json` at all).
+The two proofs have different deletion scopes. `meta.json` is a directory-level declaration, so the whole
+registered file set is deleted. The manifest only proves the sources it lists: `_manifest_shard_partition`
+splits the stage's shards into attributable (`<source>_...`) and unattributable groups, only the attributable
+ones are deleted, the rest are kept and printed, and deletion is refused when no shard is attributable. That
+is what closes the real P0-6 gap: `pretrain_v2` is 45 attributable shards plus one unregistered
+`poetry_zh.npy`, so the old all-or-nothing rule freed 0 while the new one frees 4.55 GB and keeps the stray
+file. `_proves_rebuildable` keeps its strict all-shards contract; the partition does not weaken it.
+`protect()` registers the validation set directory, and `gc_stage` refuses to delete it using the normalized
+path (the old docstring said so, the function body did not).
+`tests/test_producer_gc.py` runs the real producer loop end to end, and covers the legacy manifest with the
+real-layout mix (attributable + `poetry_zh.npy` + val + excluded skypile), the zero-attributable refusal, the
+strict predicate, and the malformed-manifest cases.
 
 ### E14 Same-Source Validation Set
 
@@ -190,6 +196,11 @@ E21 gained branch counting, E22 gained structural assertions, and E14 was switch
 2026-10-24: the earlier "every fix has a test" wording was too broad. **Every code fix** now has a test that goes red
 when the fix is reverted; **documentation-only** fixes (N02/N03 and the prose/equation corrections) are guarded by
 `verify.py` A/E (byte-identical code excerpts) and by the counts in this file, not by a runtime test.
+The two remaining gaps from the round-2 audit are closed. F13's tail-eos case now uses two 1.5 M-token shards with
+the only eos at the end of the first; the old per-shard prefix scan (`2 M / 2 = 1 M` tokens) provably misses it,
+while the shipped one-shard fixture was read whole and passed vacuously. P2-10's `_INDEX_CACHE` now has an
+eviction test: after `_INDEX_CACHE_MAX + 1` distinct keys the cache length is MAX, the least-recently-used key is
+gone and a recently reused key survives — an unbounded dict or a FIFO queue both fail it.
 
 ### N01 reinit_gamma
 
@@ -222,8 +233,8 @@ their current disposition is given item by item below, so that "only E/N were fi
 | P0-3 | E12's escape hatch did not take effect | Fixed: `require_eos` through the whole chain, and an already-open stage is reopened (see E12) |
 | P0-4 | The check the E07 comment claimed did not exist | Fixed: a real per-element callback (see E07) |
 | P0-5 | The documentation status table contradicted the README, and verify did not check it | Fixed: `fix_status.py` as the single source + verify item G |
-| P0-6 | The GC guard could not be satisfied by the producer | Fixed: producer proof + legacy `meta` + `prepare_pretrain_v2` manifest + a real-producer test (see E13) |
-| P1-1 | The README test command and "56 passed" were not reproducible | Fixed: command changed to `cd code`; current count 110 passed / 4 skipped; the 5 out-of-scope files are explicitly excluded in conftest with an explanation |
+| P0-6 | The GC guard could not be satisfied by the producer | Fixed: producer proof + legacy `meta` + `prepare_pretrain_v2` manifest + attributable-only partial GC on the real `pretrain_v2` (see E13) |
+| P1-1 | The README test command and "56 passed" were not reproducible | Fixed: command changed to `cd code`; current count 120 passed / 4 skipped with a torch-enabled interpreter (the bare `python` here has no torch); the 5 out-of-scope files are explicitly excluded in conftest with an explanation |
 | P1-2 | E17 was only half fixed, run_task still used 3 | Fixed: single constant + argv tests for both branches (see E17) |
 | P1-3 | E06 wiring untested, `--decay_1d` could not be passed in, gamma buffer check absent, step-ratio assertion did not exist | Fixed: `build_parser` unit tests + the flag in both directions + buffer check + optimizer-group assertion; the false "step 100/1000" promise was removed |
 | P1-4 | E15's three specifications were mutually exclusive | Fixed: unified as "training-time selection off + offline eval_holdout"; docs/02 rewritten |
@@ -235,13 +246,13 @@ their current disposition is given item by item below, so that "only E/N were fi
 | P2-1 | `--eval_batches` was a dead parameter | Fixed: it is now a real cap on the number of evaluation rows |
 | P2-2 | flat `weight` lost, hot update dropped keys | Fixed: `_stage` passes weight; `update_stages` reopens an already-open stage when any open-time field changed, and rejects an invalid active-stage edit transactionally (see E12) |
 | P2-3 | `retention_fast`'s matmul count and path were outdated | Fixed: 5 matmuls; points to `tests/test_fast_chunkwise.py`; reworded to "equivalent up to rounding, not bitwise" |
-| P2-4 | Citation markers were inserted into code fences | Fixed: `_add_citations._safe_insert` tracks fence state; paths and section anchors now match the current 00/02; an entry-point test runs both inserters |
+| P2-4 | Citation markers were inserted into code fences | Fixed: fence-aware section-end detection (`_section_end` ignores `#` comments inside fences), newline-safe `_insert_citation`, real "References" heading guard; both inserters run on a copy of docs/02 with fence count/placement/idempotency asserted |
 | P2-5 | The dropout position in docs/04 was drawn wrong | Fixed: the §1 and §4.6 equations both put Dropout before `W_O`; the residual add has no dropout |
 | P2-6 | The line-count arithmetic in the docs/00 header | Fixed: this file was rewritten, and the remaining counts were corrected (no "thirteen P0s", seven rewrites, seven new test files) |
 | P2-7 | docs/03's "training is pinned to chunkwise" holds only for the task configuration | Fixed: docs/03 now states the launcher caveat; docs/04 states it next to the chunked formula too |
 | P2-8 | Several tests could not fail for the reason they claimed | Fixed: each was converted to behavioral/structural assertions (E21/E22/E14/E12/E23) |
 | P2-9 | Blind spots in verify.py | Fixed: three new items — status table, literal contract, MANIFEST; the scope is written into the docstring and the README |
-| P2-10 | `_INDEX_CACHE` was unbounded | Fixed: OrderedDict LRU, capped at 8 |
+| P2-10 | `_INDEX_CACHE` was unbounded | Fixed: OrderedDict LRU capped at 8, with an eviction test that fails for an unbounded dict and for FIFO |
 | P2-11 | fused CE computed the state for nothing and rebuilt the head on every chunk | Fixed: `need_state=False` skips the state einsum; the head's fp32 cast is done once per forward pass; the backward now computes `p - onehot` instead of overwriting the target with -1, and a fused-vs-reference gradient test covers it |
 
 ---

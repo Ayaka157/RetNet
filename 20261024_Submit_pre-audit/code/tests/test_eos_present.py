@@ -46,14 +46,28 @@ def test_can_opt_out_explicitly(tmp_path: Path):
 
 
 def test_eos_in_the_tail_of_a_shard_is_found(tmp_path: Path):
-    """F13：旧实现只抽查每片**开头**，尾部才有 eos 的片会被误判为无边界。"""
-    p = tmp_path / "late_00000.npy"
-    rng = np.random.default_rng(1)
-    arr = rng.integers(3, 20000, size=(SEQ + 1) * 5000, dtype=np.int16)
-    arr[-1] = 2                                     # 唯一一个 eos 在最后一个 token
-    np.save(p, arr)
+    """F13：旧实现每片只抽查**开头**，尾部才有 eos 的片会被误判为无边界。
+
+    旧 fixture 只有一片 45,000 token：``sample // len(shards) = 2,000,000``，
+    于是 ``arr[:take]`` 读到的是整片，尾部的 eos 当然能被找到——测试在旧代码
+    上也是绿的，等于没测。现在用两片、每片 1.5M token（都大于
+    ``2,000,000 / 2``），唯一的 eos 在第一片最后一个 token：旧的
+    ``arr[:1,000,000]`` 两片都看不到它，新实现按 8 个等距窗口抽样才能看到。
+    """
+    per_shard = 1_500_000
+    for i, with_eos in ((0, True), (1, False)):
+        arr = np.random.default_rng(10 + i).integers(
+            3, 20000, size=per_shard, dtype=np.int16)
+        if with_eos:
+            arr[-1] = 2                              # 唯一一个 eos 在第一片末尾
+        np.save(tmp_path / f"late_{i:05d}.npy", arr)
+
+    # 旧前缀采样每片只看 2M/2 = 1M 个 token；eos 在 1.5M 处，必然错过。
+    assert per_shard > 2_000_000 // 2
+
     st = _FlatStage("late", tmp_path, SEQ, require_eos=True)
-    assert len(st) == 5000
+    assert len(st) == 2 * (per_shard // (SEQ + 1))
+    st.close()
 
 
 def test_the_same_boundary_check_still_rejects_a_shard_with_no_eos_anywhere(

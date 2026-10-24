@@ -551,7 +551,7 @@ see [16]
 
 **Status**: Fixed
 
-`retnet_hf/data.py` L484–L551
+`retnet_hf/data.py` L512–L606
 
 ```python
     def gc_stage(self, i: int) -> int:
@@ -562,7 +562,10 @@ see [16]
         2. 该目录若被别的阶段引用，跳过；
         3. 该目录若是验证集目录（``protect()`` 登记过），跳过；
         4. 目录里必须有 ``meta.json``（新产线）或 ``manifest.json``（旧产线）
-           证明“可重建”（E13）。
+           证明“可重建”（E13）。``meta.json`` 是目录级声明，删本阶段登记的全部
+           文件；``manifest.json`` 只证明它列出的来源，所以只删文件名对得上
+           ``<source>_`` 的分片，其余文件保留并打印——一个无主文件不能挡住
+           其余可证明分片的回收。
         """
         if not (0 <= i < len(self._specs)):
             return 0
@@ -587,6 +590,8 @@ see [16]
         # 2026-10-24（P0-6 残留）：真实 pretrain_v2 没有 meta.json，旧产线只写
         # manifest.json，所以两种证明文件都认；manifest 还要逐分片核对来源前缀。
         proof = None
+        delete = list(targets)
+        kept: list[Path] = []
         for cand in (d / "meta.json", d / "manifest.json"):
             if not cand.exists():
                 continue
@@ -595,21 +600,42 @@ see [16]
             except Exception as exc:                            # noqa: BLE001
                 print(f"[gc] {cand} 读不了（{exc}），继续试下一种证明", flush=True)
                 continue
-            shard_names = ([p.name for p in targets]
-                           if cand.name == "manifest.json" else None)
-            if _proves_rebuildable(obj, shard_names):
-                proof = cand
-                break
+            if cand.name == "meta.json":
+                if _proves_rebuildable(obj):
+                    proof = cand
+                    break
+                continue
+            # 旧产线证明只覆盖它列出的来源：只删可归属分片，其余保留。
+            parts = _manifest_shard_partition(obj, [p.name for p in targets])
+            if parts is None:
+                continue
+            attributable, unattributable = parts
+            by_name = {p.name: p for p in targets}
+            delete = [by_name[n] for n in attributable]
+            kept = [by_name[n] for n in unattributable]
+            if not delete:
+                print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：{cand} 证明的"
+                      f"来源与 {len(targets)} 个待删分片一个都对不上（保留全部；"
+                      f"可归属分片必须以 <source>_ 开头）", flush=True)
+                return 0
+            proof = cand
+            break
         if proof is None:
             print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：{d} 里没有可用的可重建"
                   f"证明（meta.json 的 rebuild_cmd/source_ids/sources+text_fields，"
                   f"或 prepare_pretrain_v2 的 manifest.json + 分片来源前缀），"
                   f"无法证明这份数据可重建", flush=True)
             return 0
+        if kept:
+            shown = ", ".join(p.name for p in kept[:8])
+            more = f" …（共 {len(kept)} 个）" if len(kept) > 8 else ""
+            print(f"[gc] 阶段 {i}「{sp['name']}」保留 {len(kept)} 个无法归属到 "
+                  f"{proof.name} 任何来源的文件，不随目录回收：{shown}{more}",
+                  flush=True)
         if hasattr(st, "close"):
             st.close()                 # 先松 mmap 句柄，否则 Windows 删不掉
         freed = 0
-        for p in targets:
+        for p in delete:
             try:
                 sz = p.stat().st_size
                 p.unlink()
@@ -620,11 +646,12 @@ see [16]
                 print(f"[gc] 删除 {p} 失败: {exc}", flush=True)
         self._cache.pop(i, None)
         print(f"[gc] 阶段 {i}「{sp['name']}」已回收 {freed / 1e9:.2f} GB 磁盘"
-              f"（{d}，证明 {proof.name}）", flush=True)
+              f"（{d}，证明 {proof.name}，删除 {len(delete)}/{len(targets)} 个文件）",
+              flush=True)
         return freed
 ```
 
-`retnet_hf/data.py` L284–L311
+`retnet_hf/data.py` L313–L339
 
 ```python
 def _proves_rebuildable(meta: dict, shard_names=None) -> bool:
@@ -641,20 +668,51 @@ def _proves_rebuildable(meta: dict, shard_names=None) -> bool:
     释放 0 字节。现在第三种证明认这个 manifest，并且要求**要删的每个分片都能
     对上 manifest 里的一个来源前缀**（``<source>_00000.npy``）：证明这些文件
     确实是这套 manifest 的产物，而不是同目录里混进来的无主数据。
+
+    这个函数保持**严格**语义：给了 ``shard_names`` 就必须全部可归属。
+    部分删除由 ``gc_stage`` 调 ``_manifest_shard_partition`` 完成，不要为了
+    能删而把这里放宽——否则“目录里有无法归属的文件”这个事实就没人检查了。
     """
     if meta.get("rebuild_cmd") or meta.get("source_ids"):
         return True
     if meta.get("sources") and meta.get("text_fields"):
         return True
-    sources = _legacy_manifest_sources(meta)
+    if shard_names is None:
+        return _legacy_manifest_sources(meta) is not None
+    parts = _manifest_shard_partition(meta, shard_names)
+    return parts is not None and not parts[1]
+```
+
+`retnet_hf/data.py` L284–L310
+
+```python
+def _manifest_shard_partition(manifest, shard_names) -> tuple[list[str], list[str]] | None:
+    """把待删分片分成「manifest 可归属」与「无主」两组（P0-6）。
+
+    ``prepare_pretrain_v2.py`` 的 ``manifest.json`` 证明的是它**列出的来源**
+    （每个 key 对应 ``<source>_00000.npy`` 这类分片）可以从源重建，而不是
+    整个目录。真实 ``data_cache/pretrain_v2`` 里除了 6 个来源的分片，还混着
+    一个 ``poetry_zh.npy``（没有对应 manifest 条目）。旧实现要求每个待删分片
+    都对上来源前缀，否则整段拒绝——于是 45 个可证明的分片（4.55 GB）一个也
+    删不掉，plan 的 ``gc: true`` 仍然释放 0 字节。
+
+    这里只做分组、不修改证明标准：
+
+    * 返回 ``(attributable, unattributable)``，元素是分片的 basename；
+    * manifest 形状不合法（不构成证明）时返回 ``None``；
+    * 归属判定与 ``_proves_rebuildable`` 相同，都是 ``<source>_`` 前缀。
+    """
+    sources = _legacy_manifest_sources(manifest)
     if sources is None:
-        return False
-    if shard_names is not None:
-        for name in shard_names:
-            base = Path(str(name)).name
-            if not any(base.startswith(src + "_") for src in sources):
-                return False
-    return True
+        return None
+    attributable, unattributable = [], []
+    for name in shard_names:
+        base = Path(str(name)).name
+        if any(base.startswith(src + "_") for src in sources):
+            attributable.append(base)
+        else:
+            unattributable.append(base)
+    return attributable, unattributable
 ```
 
 `scripts/build_flat_corpus.py` L341–L343
@@ -665,9 +723,9 @@ def _proves_rebuildable(meta: dict, shard_names=None) -> bool:
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
 ```
 
-The old implementation checked only two things: delete only files registered by the current stage, and skip a directory when another stage references it. It was missing the most important rule - whether this data can be rebuilt from its source. That is exactly where the previous round wiped `hf_pack_*` and the `pretrain_v2` shards: the tokenizer script did rmtree on the raw parquet after success, then gc deleted the shards, so the source and the artifact disappeared together. The first-round fix required `meta.json` to carry `source_ids` or `rebuild_cmd`, refusing deletion when either was missing. The problem was that the production pipeline never wrote those two keys: the meta from `build_flat_corpus` had only sources/text_fields, and the only test case that passed hand-wrote a meta containing `rebuild_cmd` - the test fixture was not a production artifact. The result went from 'deleting the wrong thing' to 'never deleting anything'. The production side now writes argv and `rebuild_cmd` into meta, and `source_ids` is generated from the input globs (needed by the declaration layer in E14); on the GC side the proof accepts `rebuild_cmd`, `source_ids`, the legacy production `sources`+`text_fields`, and - since 2026-10-24 (P0-6 residual) - the `manifest.json` written by `prepare_pretrain_v2.py`. That last one matters because the real `data_cache/pretrain_v2` has no `meta.json` at all, so the historical `plan_ddp2` stage with `gc:true` still freed 0 bytes. The manifest proof also requires every shard being deleted to match a declared source prefix (`<source>_00000.npy`), so an unregistered file in the same directory blocks the deletion instead of being swept away. In addition, 'skip the validation set directory' now has a real implementation (`protect()` plus normalized paths).
+The old implementation checked only two things: delete only files registered by the current stage, and skip a directory when another stage references it. It was missing the most important rule - whether this data can be rebuilt from its source. That is exactly where the previous round wiped `hf_pack_*` and the `pretrain_v2` shards: the tokenizer script did rmtree on the raw parquet after success, then gc deleted the shards, so the source and the artifact disappeared together. The first-round fix required `meta.json` to carry `source_ids` or `rebuild_cmd`, refusing deletion when either was missing. The problem was that the production pipeline never wrote those two keys: the meta from `build_flat_corpus` had only sources/text_fields, and the only test case that passed hand-wrote a meta containing `rebuild_cmd` - the test fixture was not a production artifact. The result went from 'deleting the wrong thing' to 'never deleting anything'. The production side now writes argv and `rebuild_cmd` into meta, and `source_ids` is generated from the input globs (needed by the declaration layer in E14); on the GC side the proof accepts `rebuild_cmd`, `source_ids`, the legacy production `sources`+`text_fields`, and - since 2026-10-24 (P0-6 residual) - the `manifest.json` written by `prepare_pretrain_v2.py`. That last one matters because the real `data_cache/pretrain_v2` has no `meta.json` at all, so the historical `plan_ddp2` stage with `gc:true` still freed 0 bytes. The two proofs have different deletion scopes. `meta.json` is a directory-level declaration: it deletes every file registered by the stage. The manifest only proves the sources it lists, so `_manifest_shard_partition` splits the stage's shards into manifest-attributable and unattributable groups; only shards whose name starts with a declared `<source>_` prefix are deleted, the rest are kept and printed, and deletion is refused when not a single shard is attributable. `_proves_rebuildable` keeps its strict all-shards contract, so the pure predicate is not silently weakened. In addition, 'skip the validation set directory' now has a real implementation (`protect()` plus normalized paths).
 
-How it is verified: `tests/test_producer_gc.py` runs the real production pipeline (train a small tokenizer on the spot, execute `build_flat_corpus`, read its meta, call `gc_stage`, assert freed>0 and the shards are gone); it separately covers legacy meta, the `prepare_pretrain_v2` manifest layout (including preserving the `*_val.npy` file and the manifest itself), refusal when a shard is not covered by the manifest, malformed manifests, no proof at all, and a protected directory. A manual probe on a copy of three real `pretrain_v2` shards plus the real manifest freed 0.30 GB and left only `manifest.json`.
+How it is verified: `tests/test_producer_gc.py` runs the real production pipeline (train a small tokenizer on the spot, execute `build_flat_corpus`, read its meta, call `gc_stage`, assert freed>0 and the shards are gone); it separately covers legacy meta, malformed manifests, no proof at all, and a protected directory. The round-2 gap is now a first-class case: a directory with the real `pretrain_v2` layout (the six-source manifest plus `chinese_fineweb_edu_v2_00000.npy`, `cosmopedia_00000.npy`, `poetry_zh.npy`, `fineweb_edu_val.npy` and an excluded `skypile_00000.npy`) must delete only the two attributable shards and keep `poetry_zh.npy`, the val file, the excluded skypile shard and `manifest.json`. A directory with only unattributable shards must still free 0, and `_proves_rebuildable` must still return False for a shard list that contains an unattributable name. The round-2 probe copied only three manifest-registered shards, so it freed 0.30 GB and concluded the path worked; the real directory contains a fourth, unregistered shard (`poetry_zh.npy`, 60,836,700 bytes = 14,845 rows at seq_len 2048), which is exactly why the real stage still freed 0.
 
 ---
 
@@ -1316,11 +1374,11 @@ def test_growth_guard_fails_when_reverted_to_zeros():
         assert not (dst / "model.safetensors").exists(), "可训性校验失败却仍然落盘了"
 ```
 
-This one is not a code error but a process gap: the repository had 11 tests, and not one of them checked 'does the parameter have a gradient', so 338M dead parameters passed every check along the way. The fix adds 7 test files, each corresponding to an id in 00, and each designed so that 'reverting the fix to the old behavior makes it fail': `test_growth_trainable` monkeypatches the new rows to zero and asserts the growth script refuses to write the checkpoint; `test_no_decay_1d` tests both directions; `test_val_disjoint` tests three path spellings; `test_eos_present` tests no boundary / boundary / explicit override plus the tail-eos sampling; `test_parallel_chunkwise_equiv` tests the two paths numerically; `test_live_params` requires the zero-parameter counting to be element-exact; `test_fused_ce` requires the fused loss and both gradients to match `F.cross_entropy`.
+This one is not a code error but a process gap: the repository had 11 tests, and not one of them checked 'does the parameter have a gradient', so 338M dead parameters passed every check along the way. The fix adds 7 test files, each corresponding to an id in 00, and each designed so that 'reverting the fix to the old behavior makes it fail': `test_growth_trainable` monkeypatches the new rows to zero and asserts the growth script refuses to write the checkpoint; `test_no_decay_1d` tests both directions; `test_val_disjoint` tests three path spellings; `test_eos_present` tests no boundary / boundary / explicit override, and a two-shard tail-eos case that the old prefix scan provably misses; `test_parallel_chunkwise_equiv` tests the two paths numerically; `test_live_params` requires the zero-parameter counting to be element-exact; `test_fused_ce` requires the fused loss and both gradients to match `F.cross_entropy`.
 
 The wording is narrower than before: **every code fix** now has a test that goes red when the fix is reverted; **documentation-only** fixes (N02/N03 and the prose/equation corrections) are guarded by `verify.py` A/E (byte-identical code excerpts) and by the counts in docs/00, not by a runtime test. The previous 'every fix has a test' claim was contradicted by the FIX_LOG's own P2-10/P2-11 gaps.
 
-How it is verified: `cd code && python -m pytest tests -q` -> **110 passed, 4 skipped**, and the two script-style tests `python tests/test_plan_gc.py` / `test_plan_pipeline.py` also all pass when run individually. The 4 skips are explicit skips in `test_build_scripts` when `data_cache/chat_pack_v13/bpe_tokenizer.json` is missing, not false passes. More important is the reverse verification: `test_growth_guard_fails_when_reverted_to_zeros` proves that the E04 guard can really fail, rather than being decoration that is always true.
+How it is verified: `cd code && python -m pytest tests -q` -> **120 passed, 4 skipped**, and the two script-style tests `python tests/test_plan_gc.py` / `test_plan_pipeline.py` also all pass when run individually. The 4 skips are explicit skips in `test_build_scripts` when `data_cache/chat_pack_v13/bpe_tokenizer.json` is missing, not false passes. More important is the reverse verification, and the two round-2 gaps are now covered by cases that were actually executed against the reverted implementations: the two-shard tail-eos fixture raises `ValueError` under the old per-shard prefix scan (the old one-shard fixture read the whole 45,000-token shard and passed vacuously), and the `_INDEX_CACHE` test fails both for an unbounded dict (`len == MAX + 1`) and for FIFO eviction (the recently used key is dropped). `test_growth_guard_fails_when_reverted_to_zeros` proves the E04 guard can really fail, rather than being decoration that is always true.
 
 see [10][11]
 

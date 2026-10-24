@@ -19,7 +19,7 @@ for each fix are written in `FIX_LOG.md` in the same directory, and the status t
   docs/
     00_error_table.md          E01–E23 + N01–N04: defect, root cause, current disposition
     00F1_fix_matrix.md         For each number: the fixed code excerpt + explanation (script-generated)
-    01_function_reference.md   108 functions, code excerpts extracted by AST (script-generated)
+    01_function_reference.md   109 functions, code excerpts extracted by AST (script-generated)
     02_resume_plan_220cny.md   Currently executable resume plan (incl. five gates and probe usage)
     03_architecture_changes.md Item-by-item changes from the original RetNet to the current implementation
     04_math_and_loss.md        Forward formulas and loss, each formula annotated with its code function
@@ -49,7 +49,7 @@ for each fix are written in `FIX_LOG.md` in the same directory, and the status t
 | E10 | Fixed | `_data_supervisor.py` / `_prep_ext.py` pass `--add-eos` |
 | E11 | Fixed | `build_ctx_mix.py`: refuses when the source has `add_eos=false` |
 | E12 | Fixed | `Stage.require_eos` end-to-end + `_FlatStage` spot check; open stages reopen on reload |
-| E13 | Fixed | producer proof + legacy `manifest.json`; `gc_stage` four checks |
+| E13 | Fixed | producer proof + legacy `manifest.json`; `gc_stage` deletes only attributable shards |
 | E14 | Fixed | `assert_val_disjoint`: path + declared provenance + line hash |
 | E15 | Fixed | `load_best_model_at_end=False`, offline best-model selection (docs/02_resume_plan_220cny.md) |
 | E16 | Fixed | removed the two normalizations unique to parallel |
@@ -59,7 +59,7 @@ for each fix are written in `FIX_LOG.md` in the same directory, and the status t
 | E20 | Fixed | `run_task` plan branch now passes `eval_batch_mult` |
 | E21 | Fixed | recurrent `tgt_len==1` fast path |
 | E22 | Fixed | `_chunked_weighted_ce` chunks by byte budget |
-| E23 | Fixed | every **code** fix has a test that "goes red if the change is reverted"; doc-only fixes are guarded by `verify.py` A/E |
+| E23 | Fixed | every **code** fix has a test that "goes red if the change is reverted" (incl. the F13 two-shard eos case and the P2-10 LRU eviction); doc-only fixes are guarded by `verify.py` A/E |
 | N01 | Fixed | `reinit_gamma.py` writes per head + shard merge |
 | N02 | Doc corrected (see N01) | report convention: the two medians, all heads / live heads |
 | N03 | Doc corrected (no code) | layer width counted from per-tensor live rows and columns |
@@ -94,9 +94,11 @@ are outside the per-function documentation scope; they are described by their do
 
 ```powershell
 cd code
-python -m pytest tests -q          # 110 passed, 4 skipped
-python tests/test_plan_gc.py       # all passed (script-style)
-python tests/test_plan_pipeline.py # all passed (script-style)
+# Use an interpreter with torch. On this host the bare `python` is 3.13.6 without torch,
+# which gives 19 collection errors; the measured environment is the AI env below.
+C:\tools\miniconda3\envs\AI\python.exe -m pytest tests -q   # 120 passed, 4 skipped
+C:\tools\miniconda3\envs\AI\python.exe tests\test_plan_gc.py       # all passed (script-style)
+C:\tools\miniconda3\envs\AI\python.exe tests\test_plan_pipeline.py # all passed (script-style)
 ```
 
 - The 4 skips come from `test_build_scripts.py`: it needs

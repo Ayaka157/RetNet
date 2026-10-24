@@ -49,7 +49,8 @@ Final state: `python verify.py` → 9/9 checks pass; `cd code && python -m pytes
 - **Fix**: pure decision function `check_live_ratio(ratio, threshold, allow_dead, baseline)`:
   pass if above threshold, or explicit `--allow_dead_params`, or within 2% of a recorded
   baseline; otherwise refuse with both remedies in the message. `_preflight` writes
-  `live_params.json` after a successful start and reads it from `model_dir`/`output_dir`;
+  `live_params.json` after `trainer.train()` returns (so an interrupted run records no
+  baseline; docs/01 states this timing correctly) and reads it from `model_dir`/`output_dir`;
   the file stores `ratio_min` (historical minimum) so repeated sub-threshold erosion cannot
   re-base the baseline forever. `docs/02_resume_plan_220cny.md` §2 now tells the operator to pass the flag.
 - **Files**: `code/retnet_hf/train.py`, `docs/02_resume_plan_220cny.md`, `docs/00F1_fix_matrix.md`.
@@ -428,3 +429,182 @@ cd code && python -m pytest tests -q   → 110 passed, 4 skipped
 python tests/test_plan_gc.py           → all pass
 python tests/test_plan_pipeline.py     → all pass
 ```
+
+---
+
+# Round 3 — response to `20261024_verification/ROUND2_AUDIT_REPORT.md`
+
+**Baseline:** `454f39c48b622b672e54e8cca163bf8a911a12c3`, branch `fix/20261024-verification-round2`.
+**Report verdict:** HOLD — 2 FAIL (P0-6, P2-4) and 2 CONDITIONAL (F13, E23/P2-10).
+**Scope of this round:** fix those four items at the root, plus the three minor observations. The
+15 PASS rows were not re-audited; their round-2 evidence still stands. The only runtime files
+touched are `code/retnet_hf/data.py` (GC) and `code/scripts/_add_citations.py` (doc tool); both are
+covered by the regression suite.
+
+## R1 — P0-6: attributable partial GC (blocking) — FIXED
+
+- **Report reference:** §3.4 / R1. The report says `gc_stage` treats any unregistered shard as a
+  failure of the whole directory, so the real `pretrain_v2` frees 0 because `poetry_zh.npy` has no
+  manifest source.
+- **Confirmed, exactly.** Read-only probe on `data_cache/pretrain_v2`: 62 `.npy`, 56 non-val, 46
+  shards for the plan's `exclude=["skypile_"]`; 45 are attributable to the six manifest sources,
+  one (`poetry_zh.npy`, 60,836,700 bytes) is not; `_proves_rebuildable(manifest, files()) → False`.
+  The attributable bytes are **4,553,662,268 = 4.55 GB**, i.e. the plan's `gc:true` promise.
+- **Root cause:** the legacy manifest proves *sources*, not the directory, but `gc_stage` fed the
+  whole file list into the strict all-shards predicate. One stray file therefore disabled the only
+  useful deletion mode. The strict predicate is still the right contract; the mistake was using it
+  as the deletion decision instead of as a proof check.
+- **Fix:** added `_manifest_shard_partition(manifest, shard_names)` (returns
+  `(attributable, unattributable)` or `None` for a malformed manifest). `gc_stage` now: accepts
+  `meta.json` as a directory-level proof (delete the registered set, as before); for
+  `manifest.json`, deletes only the attributable shards, prints the kept names and why, and refuses
+  when not a single shard is attributable. `_proves_rebuildable` keeps its strict all-shards
+  semantics and now delegates the prefix matching to the new helper, so the two cannot drift.
+- **Files:** `code/retnet_hf/data.py`; tests `code/tests/test_producer_gc.py`;
+  generated docs `docs/01_function_reference.md`, `docs/00F1_fix_matrix.md`;
+  `docs/00_error_table.md`; `code/scripts/_gen_code_doc.py`, `_gen_fix_doc.py`,
+  `doc_i18n/expl_en.json`, `doc_i18n/fix_en.json`, `fix_status.py`.
+- **Verification:**
+  - Stub with the real names (`chinese_fineweb_edu_v2_00000.npy`, `skypile_00000.npy`,
+    `poetry_zh.npy`, `*_val.npy`) and the real 6-source manifest: `freed > 0`; the two registered
+    shards are gone; `poetry_zh.npy`, the val shard and `manifest.json` remain.
+  - Same directory with only unregistered shards: `gc_stage(0) == 0`, files remain.
+  - **Full real layout, twice:** (a) 62 hardlinks on the same volume (originals asserted
+    untouched) and (b) a true full 5.25 GB copy of `data_cache/pretrain_v2`. Both runs:
+    `freed = 4.55 GB`, deleted 45/46 stage files, kept `poetry_zh.npy`, all 10 `skypile_*`
+    (excluded from the stage), all 6 `*_val.npy`, and `manifest.json`.
+  - `_proves_rebuildable` is still `False` for a list containing `poetry_zh.npy`; the new tests
+    assert this so a future “fix” cannot relax the strict predicate.
+  - `tests/test_producer_gc.py`: 11 passed (was 7), including a production-shaped test that fails
+    with `freed == 0` on the old code.
+- **Residual risk:** attribution is a filename-prefix test, so a file literally named
+  `<source>_something.npy` is treated as attributable even if it was not produced by that source —
+  the proof is only as strong as the manifest. Shards of a source whose name does not carry the
+  prefix are kept (safe, but that source's disk is not reclaimed). A `meta.json` proof remains
+  directory-scoped: a stray file inside a `build_flat_corpus` output directory is still deleted
+  with the registered set, because that producer writes directory-level provenance, not a shard
+  manifest.
+
+## R2 — P2-4: citation entry points (blocking) — FIXED
+
+- **Report reference:** §3.5 / R2. `_safe_insert` returns the fence line start, the callers insert
+  `"\n\n" + line` with no trailing newline, so `docs/02` becomes 11 fences and
+  `（参 [03]）```python`.
+- **Confirmed, and the reported diagnosis is incomplete.** The glue is real (pre-fix probe: 12 → 11
+  fence lines, glued line present). But the insertion point only became a fence start because
+  `add_02`'s inline section-end regex `^#{1,2} ` matched **`# S1 gamma ...` inside the fenced
+  Python block** at `docs/02` L264. §6 was therefore considered to end at the fence opening line,
+  not at its true end (the S8 table / `## 7.`). Fixing only the newline would satisfy the report's
+  acceptance predicate while leaving the citation before the code block and the section-end bug
+  live for any future document with `#` comments in a fence.
+- **Second sibling defect found in the same tool:** both callers guarded the reference table with
+  `if "## 参考文献" not in text`, while `_refs.refs_md()` writes `## References`. Every invocation
+  appended another reference table; the module's “repeated execution is idempotent” claim was
+  false. (`docs/02` already had `## References`.)
+- **Fix:** (1) `_section_end` is now a single line-scanning, fence-aware function shared by both
+  callers (`level` + optional `---` separator), and raises if an anchor itself is inside a fence;
+  (2) `_insert_citation` adds the trailing newline only when the insertion point is not already a
+  line start; (3) `_safe_insert` takes the section start (`floor`) and scans only that section, so
+  an earlier unclosed fence cannot move a later section's citation; (4) `_needs_references` accepts
+  both `## References` and `## 参考文献`.
+- **Files:** `code/scripts/_add_citations.py`; tests `code/tests/test_doc_tools.py`.
+- **Verification:** 12 doc-tool tests pass. The acceptance test copies the shipped `docs/02`, runs
+  `add_02()` twice, and asserts: 12 fence lines before and after; no line matching
+  `（参 .*``` `; no citation at odd fence parity; exactly 6 citations; the §6 citation is after the
+  `| S8 plan |` row (i.e. after the whole section, not before its code block); and the second run is
+  byte-identical. A separate test injects `# ...` / `## ...` inside a fence and asserts the
+  citation lands after the post-fence tail, not at the fence. Pre-fix probe evidence:
+  11 fences + glued line.
+- **Residual risk:** fence recognition is line-prefix based, so a line beginning with ``` inside a
+  fence (e.g. a nested four-backtick example) would toggle the state; that is the same limitation
+  as before and is not reachable in the shipped docs. A document whose anchor head appears inside a
+  fenced block now fails loudly with `SystemExit` instead of silently corrupting the block.
+
+## R3 — F13: make the tail-eos test real — FIXED
+
+- **Report reference:** §3.14 / R3. The one-shard 45,000-token fixture made the old prefix scan
+  read the whole shard, so the test passed under the unfixed code.
+- **Fix:** two shards of 1.5 M tokens each (both > `2,000,000 / 2`), eos only at the last token of
+  the first shard. The test also asserts `per_shard > 2_000_000 // 2` so the reason it is
+  revert-red is written into the test.
+- **Verification:** direct simulation of the old `_check_boundaries` (`arr[:take]`, take =
+  `sample // n_shards`) on this fixture raises `ValueError: old prefix scan saw 2,000,000 tokens
+  and no eos`; the current implementation opens it (`rows = 333,332`). `test_eos_present.py`:
+  5 passed.
+- **Residual risk:** the test reads 2 × 1.5 M tokens (≈2 s), and samples the same 2 M-token budget
+  as production; it does not exercise `refresh()` interplay with boundary checks.
+
+## R4 — E23 claim / P2-10 `_INDEX_CACHE` — FIXED
+
+- **Report reference:** §3.17 / R4. P2-10 had no revert-red test; E23's universal “every code fix”
+  claim relied on it.
+- **Fix:** added `test_index_cache_is_bounded_and_evicts_the_least_recently_used` to
+  `code/tests/test_regressions_extra.py` (touches `_INDEX_CACHE_MAX + 1` distinct keys, asserts the
+  length returns to MAX, the LRU key is evicted and a just-reused key survives; restores the global
+  cache). Updated the E23 prose in `docs/00`, `docs/00F1` (generator + `fix_en.json`), README and
+  `fix_status.py` to name the F13 and P2-10 cases.
+- **Verification:** current implementation passes. A scratch copy with the eviction loop removed
+  (unbounded dict) fails at `len == _INDEX_CACHE_MAX`; a FIFO variant (no `move_to_end`) fails the
+  “recently used key survives” assertion. Both were executed, not reasoned about.
+- **Residual risk:** the cache bound (8) is a heuristic, unchanged in this round; the test mutates a
+  module-global and restores it, so it is order-independent but not parallel-safe (the suite is not
+  parallel).
+
+## Minor observations from the report
+
+1. `FIX_LOG` L52 now says `live_params.json` is written after `trainer.train()` returns (an
+   interrupted run records no baseline), matching `docs/01`; the code was not changed.
+2. `docs/01`'s `dead_stats` explanation now states the within-parameter count-subtraction
+   limitation (count, not element-wise intersection; the v21 mask probe agrees, a contrived tensor
+   can still under-report; an exact mask is ≈0.5 GB and was rejected).
+3. `README.md`'s test block names the interpreter and the measured count; `docs/00` P1-1 does the
+   same. The bare `python` here is 3.13.6 without torch and fails collection, as the report says.
+
+## What the report got wrong or did not see
+
+- **P2-4 was under-diagnosed.** The newline glue is real, but the trigger is the fence-unaware
+  section-end regex. The report's acceptance predicate would pass with a newline-only patch, which
+  would leave the citation in the wrong place and the section-end bug reachable with any `#`
+  comment inside a fence. Fixed at the section-boundary layer instead.
+- **The reference-table guard was a separate idempotency defect** in the same tool, not mentioned
+  in the report. It is fixed and tested.
+- Nothing else in the report was found to misread the code. The 15 PASS rows and the report's
+  unverifiable list (GPU numbers, absent data packs, full-step gradient rows) were not re-run here;
+  they remain exactly as the report left them, which is why they are not claimed as re-verified in
+  this log.
+
+## Round-3 verification log (from this directory)
+
+```
+python verify.py
+  [A] parsed 109 function sections in 01
+  [B] 109 functions in code, 109 documented
+  [D] 00 has 27 ids, 01 cites 19, 0 dangling
+  [E] 00F1 parsed 27 entries, 45 code blocks
+  [F] 00F1 covers 27/27 ids
+  [G] status tables: fix_status 27, 01 27, README 27, 00F1 27
+  [H] literal contracts: 23
+  [I] MANIFEST 70 entries, 0 missing, 0 hash mismatches, 0 unlisted; 70 files in tree
+  PASS
+
+cd code
+C:\tools\miniconda3\envs\AI\python.exe -m pytest tests -q  → 120 passed, 4 skipped
+C:\tools\miniconda3\envs\AI\python.exe tests\test_plan_gc.py        → all pass
+C:\tools\miniconda3\envs\AI\python.exe tests\test_plan_pipeline.py  → all pass
+```
+
+Revert-red evidence for the four items (executed against reverted implementations, not inferred):
+
+| Item | Reverted behaviour | Observed result |
+|---|---|---|
+| R1 | strict all-shards predicate used as the delete decision | `gc_stage(0) == 0` on the real 45+1 layout (old `test_producer_gc` case) |
+| R2 | old section-end regex + newline-less concatenation | `docs/02`: 12 → 11 fences, line `（参 [03]）```python` |
+| R3 | prefix-only `_check_boundaries` | new 2 × 1.5 M fixture raises `ValueError` |
+| R4 | unbounded dict / FIFO cache | length becomes MAX+1 / recently used key is dropped |
+
+## Commit chain
+
+- pre-fix: `454f39c48b622b672e54e8cca163bf8a911a12c3`
+- post-fix: the commit that adds this section (see `git log -1` on
+  `fix/20261024-verification-round2`).
+

@@ -66,7 +66,7 @@ FIX_NOTE: dict[str, str] = {
     "E10": "`_data_supervisor.py` / `_prep_ext.py` pass `--add-eos`",
     "E11": "`build_ctx_mix.py` refuses sources with `add_eos=false`",
     "E12": "`Stage.require_eos` end-to-end; open stages reopen on reload",
-    "E13": "producer proof + legacy `manifest.json`; `gc_stage` 4 checks",
+    "E13": "producer proof + legacy `manifest.json`; attributable-only partial GC",
     "E14": "`assert_val_disjoint`: path + declared source + row hashes",
     "E15": "`load_best_model_at_end=False`; offline selection (docs/02)",
     "E16": "removed the two parallel-only normalisations",

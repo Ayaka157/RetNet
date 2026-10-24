@@ -19,9 +19,31 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from retnet_hf.data import StagePackedDataset, _proves_rebuildable  # noqa: E402
+from retnet_hf.data import (StagePackedDataset, _manifest_shard_partition,
+                            _proves_rebuildable)  # noqa: E402
 
 SEQ = 8
+
+#: 真实 ``data_cache/pretrain_v2/manifest.json`` 的 6 个来源。分片命名是
+#: ``<source>_00000.npy``；``poetry_zh.npy`` 不在其中（真实目录里就有这个无主分片）。
+_REAL_MANIFEST = {
+    name: {"runs": [{"tokens": tokens, "docs": 1, "skip_docs": 0, "config": None,
+                     "sec": 1.0}],
+           "next_skip_docs": 1}
+    for name, tokens in (
+        ("chinese_fineweb_edu_v2", 1013826215), ("skypile", 504097083),
+        ("fineweb_edu", 504765133), ("cosmopedia", 403355751),
+        ("wikipedia_zh", 202958320), ("open_web_math", 151922835),
+    )
+}
+
+
+def _save_shard(d: Path, name: str, rows: int, seed: int = 0) -> None:
+    import numpy as np
+    arr = np.random.default_rng(seed).integers(3, 20000, size=(SEQ + 1) * rows,
+                                               dtype=np.int16)
+    arr[::16] = 2                       # eos every 16 tokens: require_eos default
+    np.save(d / name, arr)
 
 
 def _tiny_tokenizer(path: Path) -> None:
@@ -153,13 +175,81 @@ def test_gc_accepts_the_legacy_pretrain_manifest(tmp_path: Path):
     assert (d / "manifest.json").exists(), "证明文件本身不该被删"
 
 
-def test_gc_refuses_a_shard_the_manifest_does_not_cover(tmp_path: Path):
-    """manifest 证明的是“这些来源可重建”，目录里混进来的无主分片不能一起删。"""
+def test_gc_deletes_only_the_shards_the_manifest_covers(tmp_path: Path):
+    """A stray shard must survive — but it must not block the provable shards.
+
+    P0-6 residual: the old rule was all-or-nothing, so one unregistered file in
+    the real ``pretrain_v2`` kept all 45 attributable shards (4.55 GB) on disk.
+    """
     d = _legacy_manifest_dir(tmp_path, extra_shard=True)
     ds = StagePackedDataset([{"name": "pretrain", "data_dir": str(d), "mode": "flat"}], SEQ)
     ds.set_stage(0)
-    assert ds.gc_stage(0) == 0, "有分片对不上 manifest 来源时仍删除了数据"
-    assert (d / "unregistered_source_00000.npy").exists()
+    freed = ds.gc_stage(0)
+    assert freed > 0, "无主分片仍然挡住了可归属分片的回收"
+    remaining = sorted(p.name for p in d.glob("*.npy"))
+    assert remaining == ["fineweb_edu_val.npy", "unregistered_source_00000.npy"], \
+        f"只应保留 val 与无主分片，实际剩 {remaining}"
+    assert (d / "manifest.json").exists(), "证明文件本身不该被删"
+
+
+def test_gc_refuses_when_no_shard_is_attributable(tmp_path: Path):
+    """一条可归属分片都没有 -> 和旧行为一样拒绝（不能把无主数据当垃圾）。"""
+    d = tmp_path / "orphans"
+    d.mkdir()
+    _save_shard(d, "poetry_zh.npy", 8)
+    (d / "manifest.json").write_text(json.dumps(_REAL_MANIFEST), encoding="utf-8")
+    ds = StagePackedDataset([{"name": "p", "data_dir": str(d), "mode": "flat"}], SEQ)
+    ds.set_stage(0)
+    assert ds.gc_stage(0) == 0
+    assert (d / "poetry_zh.npy").exists()
+    assert (d / "manifest.json").exists()
+
+
+def test_gc_on_the_real_pretrain_v2_layout_keeps_poetry_zh(tmp_path: Path):
+    """按真实 pretrain_v2 的名字 + real manifest + plan 的 exclude 跑一遍。
+
+    45 个可归属分片应被回收；``poetry_zh.npy``（manifest 里没有这个来源）、
+    ``*_val.npy``、被 exclude 的 ``skypile_*`` 与 ``manifest.json`` 都必须留下。
+    """
+    import numpy as np
+    d = tmp_path / "pretrain_v2"
+    d.mkdir()
+    for name, seed in (("chinese_fineweb_edu_v2_00000.npy", 1),
+                       ("cosmopedia_00000.npy", 2),
+                       ("skypile_00000.npy", 3),
+                       ("poetry_zh.npy", 4)):
+        _save_shard(d, name, 8, seed=seed)
+    np.save(d / "fineweb_edu_val.npy",
+            np.random.default_rng(5).integers(3, 20000, size=(SEQ + 1) * 4,
+                                              dtype=np.int16))
+    (d / "manifest.json").write_text(json.dumps(_REAL_MANIFEST), encoding="utf-8")
+
+    ds = StagePackedDataset([{"name": "pretrain", "data_dir": str(d), "mode": "flat",
+                              "exclude": ["skypile_"]}], SEQ)
+    ds.set_stage(0)
+    names = [p.name for p in ds.files()]
+    attributable, unattributable = _manifest_shard_partition(_REAL_MANIFEST, names)
+    assert unattributable == ["poetry_zh.npy"]
+    assert len(attributable) == 2
+    # the pure predicate stays strict: it is not silently weakened for gc_stage
+    assert not _proves_rebuildable(_REAL_MANIFEST, names)
+
+    freed = ds.gc_stage(0)
+    assert freed > 0
+    remaining = sorted(p.name for p in d.glob("*.npy"))
+    assert remaining == ["fineweb_edu_val.npy", "poetry_zh.npy", "skypile_00000.npy"], \
+        f"实际剩 {remaining}"
+    assert (d / "manifest.json").exists()
+
+
+def test_proves_rebuildable_stays_strict_for_unattributable_shards():
+    assert not _proves_rebuildable(_REAL_MANIFEST,
+                                   ["chinese_fineweb_edu_v2_00000.npy",
+                                    "poetry_zh.npy"])
+    assert _proves_rebuildable(_REAL_MANIFEST, ["chinese_fineweb_edu_v2_00000.npy"])
+    assert _manifest_shard_partition(_REAL_MANIFEST, ["poetry_zh.npy"]) == \
+        ([], ["poetry_zh.npy"])
+    assert _manifest_shard_partition({"x": {"runs": []}}, ["x_0.npy"]) is None
 
 
 def test_proves_rebuildable_rejects_incomplete_manifests():

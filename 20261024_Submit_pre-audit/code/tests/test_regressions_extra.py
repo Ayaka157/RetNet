@@ -273,3 +273,33 @@ def test_odd_key_dim_is_rejected_at_construction():
                          value_dim=72, ffn_dim=72, dropout=0.0, use_gla=True)
     with pytest.raises(ValueError, match="偶数"):
         RetNetForCausalLM(cfg)
+
+
+# ---------------------------------------------------------------- P2-10
+def test_index_cache_is_bounded_and_evicts_the_least_recently_used():
+    """P2-10：``_INDEX_CACHE`` 必须有界，且淘汰的是最久未用的条目。
+
+    旧实现是无界 dict：一次 chunk_size/device 扫描会把 [C,C] 张量永久留在
+    进程里。回退成无界 dict 时，下面的 ``len == _INDEX_CACHE_MAX`` 立刻变红；
+    回退成 FIFO 时，“刚被用过的第一条仍保留、第二条被淘汰”会变红。
+    """
+    from retnet_hf import retention_fast as RF
+
+    saved = RF._INDEX_CACHE.copy()
+    RF._INDEX_CACHE.clear()
+    try:
+        for chunk in range(1, RF._INDEX_CACHE_MAX + 1):
+            RF._index_tables(chunk, "cpu")
+        assert len(RF._INDEX_CACHE) == RF._INDEX_CACHE_MAX
+
+        first, second = (1, "cpu"), (2, "cpu")
+        assert first in RF._INDEX_CACHE and second in RF._INDEX_CACHE
+        RF._index_tables(1, "cpu")                    # 让第一条变成 MRU
+        RF._index_tables(RF._INDEX_CACHE_MAX + 1, "cpu")   # 触发一次淘汰
+
+        assert len(RF._INDEX_CACHE) == RF._INDEX_CACHE_MAX
+        assert first in RF._INDEX_CACHE, "淘汰掉了刚用过的条目（不是 LRU）"
+        assert second not in RF._INDEX_CACHE, "最久未用的条目没有被淘汰"
+    finally:
+        RF._INDEX_CACHE.clear()
+        RF._INDEX_CACHE.update(saved)

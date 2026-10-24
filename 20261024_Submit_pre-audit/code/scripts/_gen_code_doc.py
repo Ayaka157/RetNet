@@ -599,8 +599,11 @@ EXPL["retnet_hf/data.py::StagePackedDataset.gc_stage"] = E(
     "目录被 protect() 登记为验证集时跳过；目录里必须有 meta.json 或 manifest.json 且能证明可重建。"
     "可重建的证明认四种：rebuild_cmd（完整 argv）、source_ids、旧产线的 sources+text_fields，"
     "以及 2026-10-24 新增的 prepare_pretrain_v2 manifest.json（真实 pretrain_v2 没有 meta.json，"
-    "旧检查让它永远释放 0 字节）。manifest 证明还要求每个待删分片的文件名能对上 manifest 里的"
-    "来源前缀，避免把同目录里无主的数据一起删掉。没有“两小时内可重建”的时间约束。",
+    "旧检查让它永远释放 0 字节）。两种证明的删除范围不同：meta.json 是**目录级**声明，"
+    "删除本阶段登记的全部文件；manifest.json 只证明它列出的来源，所以通过 "
+    "_manifest_shard_partition 只删文件名对得上 <source>_ 的分片，其余无主文件保留并打印，"
+    "且至少有一个可归属分片才动手（一个都没有时仍拒绝）。"
+    "没有“两小时内可重建”的时间约束。",
     ["E13"],
 )
 
@@ -884,7 +887,11 @@ EXPL["retnet_hf/train.py::GradCoverageCallback.dead_stats"] = E(
     "每个参数的死元素 = numel - 该参数最多被覆盖的非零元素数；再减去它自己的零权重元素数，"
     "得到“权重非零、却没有任何信号”的部分——零权重是 E08 的已知死质量，不该重复计数。"
     "逐参数相减而不是全局相减，这样 67% 全零的模型不能用自己的零质量把另一个被冻住的"
-    "张量盖住。embedding 等稀疏参数在钩子层已按参数判活。",
+    "张量盖住。embedding 等稀疏参数在钩子层已按参数判活。"
+    "**已知限制**：这是按数量相减，不是逐元素求交——若同一个张量的零权重元素与"
+    "“非零权重但无梯度”的元素恰好错开，仍可能少报。v21 上用逐元素掩码实测得到同样的 "
+    "24,768，但构造性反例仍能骗过它；精确版本需要为整个模型保存逐元素存活掩码"
+    "（本模型约 0.5 GB），在 8 GiB 目标上被否决。",
     ["E07"],
 )
 
@@ -972,9 +979,22 @@ EXPL["retnet_hf/data.py::_proves_rebuildable"] = E(
     "判断一份 meta.json / manifest.json 是否足以证明数据可重建（E13）：rebuild_cmd 或 "
     "source_ids 直接认；旧产线只有 sources+text_fields 也认——字段名与通配符都在，"
     "足以按同一口径重跑；2026-10-24 起再认 prepare_pretrain_v2 的 manifest.json，"
-    "并可选地核对待删分片是否都对得上 manifest 里的来源前缀（shard_names）。"
+    "并在给了 shard_names 时要求**全部分片**都能对上 manifest 里的来源前缀。"
+    "这个函数刻意保持严格：部分删除由 gc_stage 调 _manifest_shard_partition 完成，"
+    "不能为了“能删”把这里放宽，否则“目录里混进无主文件”就没人检查了。"
     "旧实现只认前两个键，而当时的产线一个都不写，于是 GC 永远拒绝删除、"
     "plan 里 6 个 gc:true 的阶段释放 0 字节；真实 pretrain_v2 更是只有 manifest.json。",
+    ["E13"],
+)
+
+EXPL["retnet_hf/data.py::_manifest_shard_partition"] = E(
+    "把待删分片按 prepare_pretrain_v2 的 manifest 分成「可归属」与「无主」两组（E13）。"
+    "manifest 证明的是它列出的来源（文件名前缀 <source>_）可以重建，不是整个目录："
+    "真实 data_cache/pretrain_v2 里还混着一个 poetry_zh.npy。旧实现要求全部分片都可归属，"
+    "否则整段拒绝，于是 45 个可证明的分片（4.55 GB）一个也删不掉，plan 的 gc:true 仍然释放 0。"
+    "这里只做分组、不修改证明标准：manifest 形状不合法时返回 None；gc_stage 只删 "
+    "attributable，无主文件保留并打印；一个可归属分片都没有时仍然拒绝。"
+    "_proves_rebuildable 继续要求全部分片可归属，严格判据没有被悄悄放宽。",
     ["E13"],
 )
 
