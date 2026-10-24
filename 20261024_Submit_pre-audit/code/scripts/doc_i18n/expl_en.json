@@ -1,6 +1,6 @@
 {
  "retnet_hf/train.py::main": {
-  "text": "Training entry point: parses arguments, loads the model and the plan, builds the datasets, creates TrainingArguments, attaches the control, decay, and gradient-coverage callbacks, compiles the forward pass in place, optionally resumes training, and finally calls trainer.train(). E06 covers no_decay_1d being enabled by default and DecayGuardCallback's assertion on the optimizer parameter groups; E07 covers GradCoverageCallback (counts zero gradients after step 1 and stops when the threshold is exceeded); E08 covers _preflight's live-parameter check (a new model is rejected below 95%, while a pruned checkpoint is admitted via --allow_dead_params or a historical baseline); E12 covers plan_stage_specs carrying require_eos into the dataset; E14 covers the three-layer check in assert_val_disjoint; E15 is load_best_model_at_end=False; E17's default value comes from the single constant in retnet_hf/defaults.py; P2-1 turns --eval_batches into a genuine cap on the number of evaluation rows. After training succeeds, live_params.json is written on rank 0 as the baseline for the next resume.",
+  "text": "Training entry point: parses arguments, loads the model and the plan, builds the datasets, creates TrainingArguments, attaches the control, decay, and gradient-coverage callbacks, compiles the forward pass in place, optionally resumes training, and finally calls trainer.train(). E06 covers no_decay_1d being enabled by default and DecayGuardCallback's assertion on the optimizer parameter groups; E07 covers GradCoverageCallback (counts zero-gradient elements after step 1 and stops when the unexplained share is exceeded); E08 covers _preflight's live-parameter check (a new model is rejected below 95%, while a pruned checkpoint is admitted via --allow_dead_params or the monotone ratio_ref baseline); E12 covers plan_stage_specs carrying require_eos into the dataset; E14 covers the three-layer check in assert_val_disjoint; E15 is load_best_model_at_end=False; E17's default value comes from the single constant in retnet_hf/defaults.py; P2-1 turns --eval_batches into a genuine cap on the number of evaluation rows. After training succeeds, live_params.json is written on rank 0 as the baseline for the next resume; on the read side model_dir is always trusted and output_dir is added only under --resume (P0-2: otherwise a stale file in a reused output directory exempts a broken fresh model).",
   "refs": [
    "E06",
    "E07",
@@ -136,7 +136,7 @@
   ]
  },
  "retnet_hf/train.py::GradCoverageCallback._make_hook": {
-  "text": "Builds the hook for a single parameter: during backward it takes the maximum absolute value of that parameter's gradient and, after taking the max with the historical value, records the result in _seen. The hook returns the gradient unchanged and does not alter any value; max rather than the latest value is used in order to cover the multiple micro-batches of gradient accumulation (as long as one micro-batch receives a nonzero gradient, the parameter is not dead).",
+  "text": "Builds the hook for one parameter: on each backward it counts the parameter's nonzero gradient elements and keeps the maximum over micro-batches in _seen_nz. 2026-10-24 (P0-4): the old implementation recorded grad.abs().max(), so a tensor counted as alive as soon as a single element had a gradient, and a zeroed block of rows/columns was invisible; the statistic is now per element. The hook returns the gradient unchanged, so it has zero effect on training numbers. Taking the maximum over accumulation micro-batches is the conservative choice (the batch with the best coverage): structural deadness is stable across batches, and a temporary dropout hole cannot raise a false alarm. embedding.weight is judged at parameter level because its gradient is sparse by construction (only rows for tokens present in the batch).",
   "refs": [
    "E07"
   ]
@@ -148,7 +148,7 @@
   ]
  },
  "retnet_hf/train.py::GradCoverageCallback._make_hook._hook": {
-  "text": "The body of the hook. It returns immediately when grad is None (the parameter did not take part in the graph); otherwise it records abs().max() into _seen. The function only reads the gradient and never modifies it, so it has zero effect on training numerics; its entire value is turning \"does this parameter receive any signal\" from something invisible into something that can be asserted.",
+  "text": "The hook body. If grad is None (the parameter did not take part in the graph) it returns immediately; otherwise it counts (grad != 0).sum() and updates _seen_nz, and a sparse parameter is marked alive as soon as any element is nonzero. The function only reads the gradient and never modifies it, so it has zero effect on training numbers; its whole value is turning 'does this parameter receive a signal' from invisible into assertable.",
   "refs": [
    "E07"
   ]
@@ -171,7 +171,7 @@
   ]
  },
  "retnet_hf/modeling_retnet.py::MultiScaleRetention.forward": {
-  "text": "Dispatch by mode to parallel, recurrent or chunkwise, then pass the output to GroupNorm, apply elementwise gating with silu(g), and run it through dropout and out_proj. All three paths share the same set of weights; after the two parallel-only normalizations were removed on 2026-10-20 they became mathematically consistent, and the only remaining difference is the chunking versus recurrence implementation (E16). Training uses chunkwise, generation prefill uses parallel, and decoding uses recurrent.",
+  "text": "Dispatches by mode to parallel, recurrent or chunkwise, then applies GroupNorm, the SiLU(g) gate, dropout and out_proj. All three paths share the same weights. After the 2026-10-20 removal of the two parallel-only normalisations they were mathematically consistent, and since 2026-10-24 parallel also includes the past-state cross term, so they agree for any state (E16/F7). Training uses chunkwise on the launcher path (run_task.py passes mode=chunkwise; running train.py directly still defaults to parallel), generation prefill uses parallel, and decoding uses recurrent.",
   "refs": [
    "E16",
    "E21"
@@ -185,7 +185,7 @@
   ]
  },
  "retnet_hf/modeling_retnet.py::MultiScaleRetention.__init__": {
-  "text": "Build one multi-scale retention layer: compute key_dim and value_head_dim per head, register the per-head independent decay rate gamma (a learnable parameter when use_gla is on, with the initial value taken strictly as 1-2^(-5-h)), register the xPos frequency table, and create the five bias-free linear layers q/k/v/g/out plus one GroupNorm. The gamma initialization formula determines the distribution of the 22 heads from short memory to long memory; any change that sets it wholly to zero or wholly to one would break the multi-scale design.",
+  "text": "Builds one multi-scale retention layer: derives key_dim and value_head_dim per head, registers a per-layer/per-head decay gamma (a learnable parameter under use_gla, initialised strictly to 1-2^(-5-h)), registers the xPos frequency table, and creates the five bias-free projections plus a GroupNorm. The gamma formula is what gives the 22 heads their short-to-long memory spread, so zeroing or flattening it destroys the multi-scale design. 2026-10-24 adds a hard check beyond d_model % num_heads: key_dim must also be even, because rotate_every_two rotates adjacent dimension pairs and an odd key_dim would only fail at the first forward with a shape error (math-audit F14). The valid domain of gamma, (0,1], is enforced by _preflight (F6).",
   "refs": []
  },
  "retnet_hf/modeling_retnet.py::MultiScaleRetention._chunkwise_retention": {
@@ -195,7 +195,7 @@
   ]
  },
  "retnet_hf/train.py::write_live_baseline": {
-  "text": "Write the live parameter count at the start of this run, the total count, this run's ratio, the historical minimum ratio (ratio_min) and the timestamp into output_dir/live_params.json (E08). It is called only on rank 0 and only after training has finished successfully; a write failure merely warns and does not invalidate a training run that has already completed. The next resumed run reads it from model_dir or output_dir and can then tell a \"known pruning state\" from \"this round killed the parameters again\" — in the latter case the ratio falls below the baseline and the guard still rejects it.",
+  "text": "Writes the live-parameter count, total, this run's ratio, the comparison baseline ratio_ref, the historical minimum ratio_min and a timestamp into output_dir/live_params.json (E08). Since 2026-10-24 (P0-2) ratio_ref is max(previous, current ratio, ratio_ref already in the file) and is monotone non-decreasing: a higher current ratio raises the baseline (stricter for the next run), while a lower ratio admitted inside the 2% tolerance leaves the baseline untouched, so the tolerance is cumulative. The old implementation wrote ratio_min = min(previous, ratio), which made every admitted drop the next baseline - exactly the unbounded erosion the verification report reproduced. ratio_min is retained for trend display only. A write failure only warns; it never invalidates a finished training run.",
   "refs": [
    "E08"
   ]
@@ -205,7 +205,7 @@
   "refs": []
  },
  "retnet_hf/data.py::_FlatStage._check_boundaries": {
-  "text": "Sample whether the flat shards contain an eos and refuse to open them if none is found (E12). The flat stream is sliced at fixed width, so the cut points are unrelated to document boundaries; if no eos was added during tokenization, the model sees \"the last line of the previous document + the beginning of the next one\" and therefore learns to ignore long-distance content. Only the first 2M tokens are sampled (one shard holds 2.5e8, and a full scan would be too expensive), which is enough to detect that the pack has no boundary at all; a stream that is deliberately like this must explicitly write require_eos: false in the plan.",
+  "text": "Samples a flat shard for eos and refuses to open it when none is found (E12). A flat stream is sliced at a fixed width, so cut points are unrelated to document boundaries; if no eos was added during tokenisation the model sees 'the last line of one document plus the start of the next' and learns to ignore long-range content. Only about 2M tokens are sampled (one shard is 2.5e8 tokens, a full scan is too expensive), which is enough to detect a pack with no boundaries; a deliberately boundary-free stream must say require_eos: false in the plan. 2026-10-24 (math-audit F13): the old version read only the **prefix** of each shard, so a shard whose eos appears late was falsely refused; each shard is now sampled through 8 evenly spaced contiguous windows, spreading the budget across the whole shard.",
   "refs": [
    "E12"
   ]
@@ -231,7 +231,7 @@
   "refs": []
  },
  "retnet_hf/train.py::GradCoverageCallback.on_step_end": {
-  "text": "When global_step reaches check_step (default 1), run one gradient coverage check: print the number of dead parameters, their element proportion and the first 12 names; if the proportion exceeds tol, raise SystemExit to stop. The original defect of E07 was that a comment claimed \"an additional gradient coverage check was added\" while the code contained none; that sentence now corresponds to this callback, and deleting it turns test_grad_coverage red.",
+  "text": "When global_step reaches check_step (default 1) it performs one gradient-coverage check: it prints the total dead elements, how many of them are known zero-weight mass, the unexplained count/share, and the first 12 parameters; when the **unexplained share** exceeds tol it raises SystemExit and stops. 2026-10-24 (P0-4): the old version only classified whole parameters, so a tensor with any live element counted as alive; now it counts elements and subtracts zero weight. On the real v21 checkpoint the unexplained share is 24,768 elements of 504,179,896 (0.0049 %): the per-head msr.gamma and group_norm.weight channels of value heads that are outside the live width. That is reported but does not stop; a freshly frozen non-zero tensor adds on top and can trip the guard.",
   "refs": [
    "E07"
   ]
@@ -263,7 +263,7 @@
   ]
  },
  "retnet_hf/data.py::StagePackedDataset.update_stages": {
-  "text": "Replace the stage list (called when the plan is hot-updated) and reuse already-open stage objects by (name, data_dir), avoiding repeated mmap on a hot update. The active stage index is clamped into the range of the new list. It changes only the data source and leaves the DataLoader and the optimizer untouched; this is the implementation site of \"swap the corpus without a restart\".",
+  "text": "Replaces the stage list (called on plan hot reload). Whether an already-open stage object is reused is decided by _stage_open_key: only when all open-time fields (name/data_dir/mode/weight/exclude/require_eos) are unchanged. 2026-10-24 (P2-2/P0-3): the old implementation reused by (name, data_dir) only, so changing weight/require_eos/mode/exclude on an open stage was silently ignored - the plan file changed while training kept the old parameters. Now a changed key drops the cache; if the change touches the **active** stage it is reopened immediately so it takes effect now. The update is transactional: a failed reopen (for example require_eos: true on a boundary-free stream) raises and commits nothing, so the plan callback rejects that edit and keeps the old stage instead of crashing in the DataLoader one batch later.",
   "refs": [
    "E19"
   ]
@@ -297,7 +297,7 @@
   ]
  },
  "retnet_hf/modeling_retnet.py::_chunked_weighted_ce": {
-  "text": "Chunked weighted cross-entropy, replacing the previous code that called .float() on the entire logits tensor (E22). The old implementation, logits_f = logits.float(), would materialize roughly 2.6 GB of fp32 copy for B=16/L=2048/V=20000; this function instead derives the number of tokens per chunk from a **byte budget** (64 MB by default, which is 838 tokens/chunk at V=20000), converts only [chunk,V] to fp32 per chunk, and therefore slices the production shape B=16/L=2048 into 40 chunks instead of the single chunk of the old implementation. The weight-code semantics are exactly identical to the old implementation: pad=0 is excluded, reply/plain=1, prompt=prompt_loss_weight, and the result is finally divided by the sum of weights; when there is no wcodes it degenerates to a plain mean. Passing chunk_tokens explicitly overrides the budget (used by tests).",
+  "text": "Chunked weighted cross-entropy, replacing the old 'cast the whole logits tensor to fp32 first' path (E22). For B=16/L=2048/V=20000 that cast materialised about 2.6 GB; this function derives the chunk size from a byte budget (64 MB by default, i.e. 838 tokens per chunk at V=20000), casts only [chunk,V] per step, and cuts the production shape into 40 chunks instead of one. The weight-code semantics are exactly the old ones (pad=0 excluded, reply/plain=1, prompt=prompt_loss_weight, divided by the weight sum; a plain mean when wcodes is absent). An explicit chunk_tokens override still wins (tests use it). chunk_bytes<=0 now really means 'one whole segment'; the old call site fell back to 64 MB, which was the doc/implementation mismatch left by P0-1.",
   "refs": [
    "E22"
   ]
@@ -313,14 +313,14 @@
   ]
  },
  "retnet_hf/train.py::_preflight": {
-  "text": "Hard checks before training starts, called after the model is loaded and before the Trainer is constructed. It does two things: first, it scans the weights and computes the numeric statistic 'fraction of nonzero parameters', and exits via SystemExit if that is below 95%, because the parameter count is tallied from config and would print 504M even if 67% of it were exactly 0 (E08); second, it collects every msr.gamma and prints the distribution, rejecting outright if any value is <=0, so that log(0) cannot turn a whole layer into NaN (E06). It only checks what can be checked before training starts; whether gamma is decayed during training is the job of a separate step-ratio assertion.",
+  "text": "Hard checks before training starts, called after the model is loaded and before the Trainer is constructed. It does two things. First, it scans the weights for the numeric statistic 'fraction of nonzero parameters'; below 95% the decision is delegated to check_live_ratio, so a broken fresh model exits via SystemExit while a deliberately pruned/grown checkpoint is admitted through --allow_dead_params or a recorded ratio_ref baseline (E08). Second, it collects every msr.gamma and prints the distribution, rejecting any value <=0 or >1: <=0 makes log(0) NaN, and >1 makes the decay grow with distance so the closed-form scan overflows (E06 plus math-audit F6). It only checks what can be checked before training starts; whether gamma is being crushed by weight decay during training is the job of DecayGuardCallback, which inspects the real optimizer groups.",
   "refs": [
    "E06",
    "E08"
   ]
  },
  "retnet_hf/train.py::GradCoverageCallback.__init__": {
-  "text": "Registers a backward hook on every parameter with requires_grad and records the element count of each parameter (E07). A hook must not be registered on parameters with requires_grad=False, because PyTorch raises a RuntimeError immediately; such parameters never have gradients anyway, so keeping them in _numel is enough for them to be classified as dead parameters. The hooks must be registered at construction time and cannot wait until on_step_end: HF calls zero_grad after optimizer.step(), so by the time the callback fires p.grad is already None.",
+  "text": "Registers a backward hook on every requires_grad parameter and records each parameter's element count and its count of exactly-zero weights (E07). Parameters with requires_grad=False cannot have a hook (PyTorch raises RuntimeError); they never receive a gradient, so recording zero nonzero elements is enough to mark them dead. The hooks must be registered at construction time: HF calls zero_grad after optimizer.step(), so p.grad is already None when on_step_end fires. The zero-weight count is the known dead mass that E08 already accounts for; it is stored per parameter so on_step_end can subtract it from the dead-gradient count.",
   "refs": [
    "E07"
   ]
@@ -338,19 +338,19 @@
   ]
  },
  "retnet_hf/train.py::read_live_baseline": {
-  "text": "Reads the live-parameter fraction that a historical run wrote into live_params.json (E08). The directories passed in are searched in order and the first value that parses and falls in (0,1] wins; ratio_min (the historical minimum) is preferred, so that slow erosion which quietly loses 1% per round and is then erased by a reset baseline does not slip past the guard. A missing or corrupt file returns None. Its purpose is to let training continue from a pruned checkpoint with 33% live parameters without manually toggling a flag every time: as long as the previous successful training start recorded a baseline and the ratio has not degraded noticeably, it passes automatically.",
+  "text": "Reads the live-parameter ratio recorded by a previous run in live_params.json (E08). It scans the given directories and keeps the highest valid baseline in (0,1]. Since 2026-10-24 (P0-2) it prefers ratio_ref, the monotone comparison baseline; a legacy file without that key falls back to the last measured ratio, and ratio_min is no longer read at all. ratio_min is the historical minimum, and the old implementation used it as the baseline, so every admitted 1.9% erosion lowered the baseline again: twelve runs washed 0.330 down to 0.102 while the guard kept saying yes. A missing or corrupt file returns None.",
   "refs": [
    "E08"
   ]
  },
  "retnet_hf/train.py::check_live_ratio": {
-  "text": "The decision core of E08, a pure function whose four boundaries can all be tested directly: the ratio meets the threshold, pass; explicit --allow_dead_params, pass; a historical baseline exists and the ratio is not below baseline-tol, pass; anything else is rejected, and the error message gives both ways out, 'fix growth for the new model' and 'add the switch for a pruned checkpoint'. The old implementation had only a single hard rejection on ratio<0.95, which blocked the very first step of the rescue plan in docs/02 (its starting point is 33% live parameters).",
+  "text": "The core decision of E08, a pure function with four directly testable boundaries: pass when the ratio meets the threshold; pass with an explicit --allow_dead_params; pass when a recorded baseline exists and the ratio is not below baseline-tol; otherwise refuse and print both ways out ('fix the growth of a new model' and 'pass the switch for a pruned checkpoint'). The baseline in rule 3 must be the ratio_ref that is not lowered by the run being admitted; using the historical minimum would turn the 2% tolerance into unlimited admissions (the P0-2 residual). The old implementation had only a hard ratio<0.95 rejection, which blocked the first command of the docs/02 rescue plan (its starting point has 33% live parameters).",
   "refs": [
    "E08"
   ]
  },
  "retnet_hf/modeling_retnet.py::RetNetForCausalLM.forward": {
-  "text": "Trainer-compatible forward pass: resolves mode and chunk_size (falling back to config when None) and selects the loss path according to whether fused cross-entropy is used; the non-fused path is handed to _chunked_weighted_ce for chunked computation (E22) and no longer calls .float() on the entire logits tensor. The validation-set problems of E14/E15 ultimately surface in the loss here as well: as long as val_dir intersects the training directory, this number cannot be trusted.",
+  "text": "The Trainer-compatible forward: resolves mode and chunk_size (falling back to config when None) and chooses the fused or the chunked loss path; the non-fused path calls _chunked_weighted_ce (E22) and no longer casts the whole logits tensor. ce_chunk_bytes is forwarded as-is: 0 is a legal 'one segment' value, so the call site must not swallow it with 'or DEFAULT' (P0-1 residual). The E14/E15 validation problem also surfaces in this loss: as soon as val_dir intersects the training directories the number is not trustworthy.",
   "refs": [
    "E22",
    "E14",
@@ -408,7 +408,7 @@
   ]
  },
  "retnet_hf/fused_ce.py::_fused_backward": {
-  "text": "The backward pass of the fused cross-entropy: it recomputes logits and softmax over the same chunks, subtracts the onehot, multiplies by the weight code and the upstream gradient, and accumulates the gradients with respect to the hidden states and the output head weights separately. The cost is one extra LM head GEMM in the backward pass; what it buys is that [N,V] never has to be resident in GPU memory at all. The weight-code semantics are fully identical to the loss in modeling.",
+  "text": "The backward of the fused cross-entropy: it recomputes logits and softmax chunk by chunk, **subtracts 1 at the target position** (p - onehot), multiplies by the weight code and the upstream gradient, and accumulates the gradients for the hidden states and the output head. The price is a second LM-head GEMM in backward; the gain is that [N,V] never has to reside in memory. 2026-10-24 (math-audit F1): the old code used scatter_(..., -1.0), which **overwrote** the target entry; the correct value is p_y-1, so the target-entry gradient was off by +p_y. The forward loss is unaffected (it uses lse-z_y), which is why a loss-equivalence test could not catch it. tests/test_fused_ce.py compares the loss and both gradients element-wise.",
   "refs": [
    "E22"
   ]
@@ -438,7 +438,7 @@
   ]
  },
  "retnet_hf/data.py::StagePackedDataset._stage": {
-  "text": "Opens stage i on demand: selects packed or flat according to mode (when the mode is auto it looks for train.ids.npy in the directory), constructs the corresponding stage object and caches it, and prints the stage name and row count. Any construction failure raises loudly here, rather than only being discovered at sampling time.",
+  "text": "Lazily opens stage i: a cache hit is returned directly, otherwise _open_stage builds it and stores it. Lazy opening is what allows the next stage's data to be uploaded while training runs; a construction failure is raised here, loudly, instead of surfacing later during sampling.",
   "refs": [
    "E12"
   ]
@@ -450,7 +450,7 @@
   ]
  },
  "retnet_hf/train.py::GradCoverageCallback.check_now": {
-  "text": "Immediately aggregates and returns the list of dead parameters, and at the same time removes the hooks and sets _done. Exposing this method separately lets a test build a model, run one backward pass and then assert the classification result directly, without starting a Trainer; on_step_end is only its scheduling shell.",
+  "text": "Immediately removes the hooks, marks _done, and returns the names of parameters that received no gradient at all. Exposing it separately lets a test build a model, run one backward and assert the classification without starting a Trainer; on_step_end is only the scheduler around it. The per-element dead statistics live in dead_stats, which on_step_end calls.",
   "refs": [
    "E07"
   ]
@@ -466,13 +466,13 @@
   "refs": []
  },
  "retnet_hf/data.py::StagePackedDataset.gc_stage": {
-  "text": "Deletes the data files of stage i and returns the number of bytes freed. All four safety constraints are enforced **inside the function body**, not merely promised in documentation: only files registered for this stage are deleted; directories referenced by another stage are skipped; directories registered as the validation set via protect() are skipped; and the directory must contain a meta.json that proves it is rebuildable. Rebuildability is accepted in three forms: rebuild_cmd (a complete argv), source_ids, or, for the legacy pipeline, sources+text_fields. There is no 'rebuildable within two hours' time constraint: that was only wording in the earlier generator, and the code was never able to verify it.",
+  "text": "Deletes stage i's data files and returns the freed byte count. All four safety constraints are executed in the body, not merely promised by the docstring: only files registered by this stage are deleted; a directory referenced by another stage is skipped; a directory registered through protect() as the validation set is skipped; and the directory must contain meta.json or manifest.json that proves rebuildability. Four proofs are accepted: rebuild_cmd (the full argv), source_ids, the legacy producer's sources+text_fields, and - new on 2026-10-24 - the prepare_pretrain_v2 manifest.json (the real pretrain_v2 has no meta.json at all, so the old check always freed 0 bytes). The manifest proof also requires every shard being deleted to match a declared source prefix, so an unregistered file in the same directory blocks the deletion instead of being swept away. There is no 'rebuildable within two hours' time bound.",
   "refs": [
    "E13"
   ]
  },
  "retnet_hf/modeling_retnet.py::MultiScaleRetention._parallel_retention": {
-  "text": "Parallel path: compute the inner product of q with the transpose of k, multiply it by the decay mask, and finally multiply by v. On 2026-10-20 the line that divided scores by their row-wise sum of absolute values was removed: it was a second normalization unique to parallel, absent from both chunkwise and recurrent, and it made training and inference non-equivalent (E16). This path now differs from chunkwise only in how the sequence is blocked, not in the mathematics; however, the concatenation that uses parallel for prefill and recurrent for decoding still needs a numerical regression test to lock it down.",
+  "text": "The parallel path: q times k-transpose, multiplied by the decay mask, then by v. On 2026-10-20 the old per-row absolute-sum normalisation was removed: it existed only on this path, so parallel and chunkwise computed different functions (E16). On 2026-10-24 (math-audit F7) the past-state cross term (q * gamma^{t+1}) @ S_{-1} was added: the old code used the state only to update return_state and ignored it in the output, so with a non-zero state parallel and chunkwise disagreed (probe max|d|=0.2989). The three paths now agree for any state.",
   "refs": [
    "E16"
   ]
@@ -528,7 +528,7 @@
   ]
  },
  "retnet_hf/data.py::_proves_rebuildable": {
-  "text": "Decides whether meta.json is sufficient to prove that this data is rebuildable (E13): rebuild_cmd or source_ids are accepted directly; the legacy pipeline, which has only sources+text_fields, is also accepted, because both the field names and the glob patterns are present, which is enough to rerun under the same specification. The old implementation accepted only the first two keys, and the pipeline at that time wrote neither of them, so GC always refused to delete and the 6 stages marked gc:true in the plan freed 0 bytes.",
+  "text": "Decides whether a meta.json / manifest.json is sufficient proof that the data can be rebuilt (E13): rebuild_cmd or source_ids is accepted directly; the legacy producer's sources+text_fields is also accepted because the field names and globs are there and the same recipe can be rerun; since 2026-10-24 the prepare_pretrain_v2 manifest.json is accepted too, optionally checking that every shard being deleted matches a declared source prefix (shard_names). The old implementation accepted only the first two keys while the production pipeline wrote neither, so GC always refused and the six gc:true stages of the plan freed 0 bytes; the real pretrain_v2 has only manifest.json.",
   "refs": [
    "E13"
   ]
@@ -591,7 +591,7 @@
   ]
  },
  "retnet_hf/train.py::classify_dead_grad_params": {
-  "text": "Classifies 'never received a gradient' and 'gradient identically zero' into the same category of dead parameter: if the key is absent from seen_max, or the recorded maximum absolute value is 0, the parameter is judged dead. The return order matches the order of the parameter names passed in, so the log shows embedding and the first few layers first, which makes localization easier. It is a pure function, and the tests feed it dictionaries directly.",
+  "text": "Classifies a parameter as fully dead when it never received a gradient or its gradient is identically zero: the name is absent from seen_max, or the recorded maximum is 0. The returned order follows the input order so the log shows embedding/early layers first, which makes localisation easier. It is a pure function, so tests feed it dictionaries directly. It only answers 'does the whole parameter have signal'; dead_stats answers 'which elements have no signal'.",
   "refs": [
    "E07"
   ]
@@ -606,6 +606,37 @@
   "text": "Switches the active stage. It first calls _stage to open the target stage ahead of time, so that a failure is raised right there, and then updates the active index. Opening early is essential: if the stage were opened only at the first data fetch, the failure would happen deep inside the training loop and leave only an uninformative IndexError on the spot.",
   "refs": [
    "E12"
+  ]
+ },
+ "retnet_hf/train.py::live_baseline_dirs": {
+  "text": "Decides which directories the live-parameter baseline may be read from (the second half of P0-2). The model_dir record is always trusted: it travels with the checkpoint. The live_params.json in output_dir belongs to the previous run, so it is trusted only under --resume, which is the only case that means 'continue the same output directory'. A fresh run that reuses an old output directory must not read that historical baseline, because a freshly initialised but broken model would then be admitted inside the 2% tolerance. The helper is a pure function so this policy can be asserted directly by tests.",
+  "refs": [
+   "E08"
+  ]
+ },
+ "retnet_hf/train.py::GradCoverageCallback.dead_stats": {
+  "text": "Aggregates dead gradients per element and returns (unexplained dead elements, total elements, unexplained share, total dead elements). For each parameter, dead = numel - the largest number of elements that ever had a nonzero gradient; subtracting that parameter's own zero-weight count leaves the part that is 'non-zero weight yet has no signal'. Zero weights are the known dead mass of E08 and must not be counted twice. The subtraction is per parameter, not global: otherwise a 67%-zero model could use its own zero mass to hide another frozen tensor. Sparse parameters such as embedding are already judged at parameter level by the hook.",
+  "refs": [
+   "E07"
+  ]
+ },
+ "retnet_hf/data.py::_stage_open_key": {
+  "text": "Every field an opened stage object actually depends on: name, data_dir, mode, weight, exclude and require_eos. Hot reload uses it to decide whether a cached object may be reused. The old implementation reused by (name, data_dir) only, dropping the last four fields, so changing weight/require_eos/mode/exclude on an already-open stage was silently ignored (P2-2/P0-3). steps/gc/min_shards are read by the callback and are not part of the object state, so they are deliberately not in the key.",
+  "refs": [
+   "E12",
+   "E19"
+  ]
+ },
+ "retnet_hf/data.py::StagePackedDataset._open_stage": {
+  "text": "The single construction point for stage objects, shared by the cache and by hot reload. It resolves mode (auto checks for train.ids.npy), passes weight/exclude/require_eos to the concrete Stage class, and prints the stage name, resolved mode and row count on success. Keeping construction in one place is what makes 'which parameters were used to open this object' exactly comparable by _stage_open_key, so the cache and the hot-reload path cannot diverge.",
+  "refs": [
+   "E12"
+  ]
+ },
+ "retnet_hf/data.py::_legacy_manifest_sources": {
+  "text": "Parses the manifest.json written by prepare_pretrain_v2.py: one key per source, each value carrying runs with tokens/docs/skip_docs and next_skip_docs. This is the only rebuildability proof available for that legacy pipeline (it never writes meta.json). Only the complete shape is accepted - every value a dict with a non-empty runs list, every run with positive tokens and an integer skip_docs - otherwise it returns None; a file merely named manifest.json is not a proof.",
+  "refs": [
+   "E13"
   ]
  }
 }

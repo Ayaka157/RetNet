@@ -67,3 +67,27 @@ def test_multiple_files_without_index_are_refused(tmp_path: Path):
         reinit_gamma.main(["--model", str(src), "--out", str(tmp_path / "dst")])
     assert "index" in str(exc.value)
     assert not (tmp_path / "dst" / "model.safetensors").exists()
+
+
+def test_shard_key_not_declared_by_the_index_is_refused(tmp_path: Path):
+    """P1-7 残留：反方向的不一致（分片多键）同样必须拒绝，不能静默写出。"""
+    src = tmp_path / "src"
+    src.mkdir()
+    n1, n2 = "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"
+    s1 = {"blocks.0.msr.gamma": torch.tensor([0.5, 0.6]),
+          "embedding.weight": torch.arange(16, dtype=torch.float32).reshape(4, 4),
+          # 这个键故意不写进 index
+          "blocks.9.msr.gamma": torch.tensor([0.9, 0.9])}
+    s2 = {"blocks.1.msr.gamma": torch.tensor([0.7, 0.8])}
+    save_file(s1, str(src / n1))
+    save_file(s2, str(src / n2))
+    wm = {k: n1 for k in s1 if k != "blocks.9.msr.gamma"}
+    wm.update({k: n2 for k in s2})
+    (src / "model.safetensors.index.json").write_text(
+        json.dumps({"metadata": {}, "weight_map": wm}), encoding="utf-8")
+    (src / "config.json").write_text("{}", encoding="utf-8")
+    dst = tmp_path / "dst"
+    with pytest.raises(SystemExit) as exc:
+        reinit_gamma.main(["--model", str(src), "--out", str(dst)])
+    assert "未声明" in str(exc.value)
+    assert not (dst / "model.safetensors").exists()

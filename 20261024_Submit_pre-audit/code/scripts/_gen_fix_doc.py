@@ -370,7 +370,8 @@ entry(
 
 entry(
     "E18", "热改总步数把 LR 抬上去，必须默认拒绝", "已修",
-    [span("retnet_hf/plan.py", "if new.total_steps != old.total_steps:", "state.max_steps = new.total_steps")],
+    [span("retnet_hf/plan.py", "reschedule = new.total_steps != old.total_steps",
+          "state.max_steps = new.total_steps")],
     "计划是可热加载的：改 stages 或 steps 会改变 total_steps，而 LR 余弦是按 total_steps 铺的，"
     "于是当前步的目标 LR 可能突然上跳。上一轮一天热改 6 次，日志里只留下一行“余弦随之重铺”，"
     "实际效果是一次没人批准的受控热重启。修复引入 allow_reschedule："
@@ -425,7 +426,7 @@ entry(
     [fn("retnet_hf/modeling_retnet.py", "_chunked_weighted_ce"),
      fn("retnet_hf/modeling_retnet.py", "ce_chunk_tokens"),
      span("retnet_hf/modeling_retnet.py", "docs/00 E22：不再对整段 logits",
-          "DEFAULT_CE_CHUNK_BYTES))")],
+          "chunk_bytes=int(_ce_bytes))")],
     "旧 forward 在非融合路径上先 logits_f = logits.float()，再 reshape 求交叉熵。"
     "对本项目（B=16, L=2048, V=20000）这一步会物化约 2.6 GB 的 fp32 副本，"
     "而 logits 本身（bf16）已经占 1.3 GB，是显存峰值的主要来源。"

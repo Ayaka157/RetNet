@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT))
 
 from retnet_hf.modeling_retnet import RetNetForCausalLM, RetNetHFConfig  # noqa: E402
 from retnet_hf.train import (  # noqa: E402
-    _preflight, check_live_ratio, live_param_ratio, read_live_baseline,
-    write_live_baseline,
+    _preflight, check_live_ratio, live_baseline_dirs, live_param_ratio,
+    read_live_baseline, write_live_baseline,
 )
 
 
@@ -73,20 +73,68 @@ def test_live_baseline_roundtrip(tmp_path: Path):
     p = write_live_baseline(tmp_path, 330, 1000, 0.33)
     assert p.name == "live_params.json"
     assert read_live_baseline(tmp_path) == pytest.approx(0.33)
+    import json
+    data = json.loads(p.read_text(encoding="utf-8"))
+    assert data["ratio_ref"] == pytest.approx(0.33), "比较基线必须写进 ratio_ref"
     # 坏文件不能把训练带崩
     p.write_text("{not json", encoding="utf-8")
     assert read_live_baseline(tmp_path) is None
 
 
-def test_baseline_tracks_the_historical_minimum(tmp_path: Path):
-    """缓慢侵蚀不能被“每轮重设基线”抹掉（P0-2 的同类漏洞）。"""
+def test_baseline_never_ratchets_down_by_the_drop_it_admits(tmp_path: Path):
+    """P0-2 的核心：12 轮 × −1.9% 的侵蚀必须被拒绝，而不是一路放行。
+
+    旧实现写 ``ratio_min = min(previous, ratio)``，于是每一轮被放行的 1.9%
+    下降都成了下一轮的基线：0.330 → 0.311 → … → 0.102，守卫全程 True。
+    """
+    write_live_baseline(tmp_path, 330, 1000, 0.330)
+    ratio = 0.330
+    accepted = []
+    for _ in range(12):
+        ratio = round(ratio - 0.019, 3)
+        base = read_live_baseline(tmp_path)
+        ok, _why = check_live_ratio(ratio, baseline=base)
+        accepted.append(ok)
+        if ok:
+            write_live_baseline(tmp_path, int(ratio * 1000), 1000, ratio,
+                                previous=base)
+    assert accepted[0] is True, "第一次 1.9% 的下降应当被 2% 容差放行"
+    assert accepted[1] is False, "第二次 1.9% 的下降必须被拒绝（容差是累积的）"
+    assert not any(accepted[2:]), f"侵蚀仍在继续被放行：{accepted}"
+    assert read_live_baseline(tmp_path) == pytest.approx(0.330), \
+        "比较基线被被放行的那一轮下调了"
+
+
+def test_baseline_rises_when_the_model_revives(tmp_path: Path):
+    """比例变高时抬高基线是更严格的，不会误伤。"""
     write_live_baseline(tmp_path, 330, 1000, 0.33)
-    # 下一轮掉到 0.325：单轮低于 2% 容差，但历史最低必须记住 0.325
-    write_live_baseline(tmp_path, 325, 1000, 0.325, previous=read_live_baseline(tmp_path))
-    assert read_live_baseline(tmp_path) == pytest.approx(0.325)
-    # 再下一轮回到 0.33：ratio 记 0.33，但基线仍是 0.325
-    write_live_baseline(tmp_path, 330, 1000, 0.33, previous=read_live_baseline(tmp_path))
-    assert read_live_baseline(tmp_path) == pytest.approx(0.325)
+    write_live_baseline(tmp_path, 360, 1000, 0.36, previous=read_live_baseline(tmp_path))
+    assert read_live_baseline(tmp_path) == pytest.approx(0.36)
+    write_live_baseline(tmp_path, 352, 1000, 0.352, previous=read_live_baseline(tmp_path))
+    assert read_live_baseline(tmp_path) == pytest.approx(0.36), \
+        "退回 0.352 仍在 2% 内，但基线不能被它拉回"
+
+
+def test_legacy_file_falls_back_to_ratio_not_the_ratcheted_minimum(tmp_path: Path):
+    """升级前写下的文件没有 ratio_ref；读 ratio（最近实测），不读 ratio_min。"""
+    (tmp_path / "live_params.json").write_text(
+        '{"ratio": 0.33, "ratio_min": 0.10}', encoding="utf-8")
+    assert read_live_baseline(tmp_path) == pytest.approx(0.33)
+
+
+def test_output_dir_baseline_is_only_trusted_on_resume(tmp_path: Path):
+    """P0-2 的第二个漏洞：旧 output_dir 里的基线会豁免坏掉的新模型。"""
+    model_dir = tmp_path / "model"
+    output_dir = tmp_path / "out"
+    model_dir.mkdir()
+    output_dir.mkdir()
+    write_live_baseline(output_dir, 930, 1000, 0.93)
+    assert live_baseline_dirs(model_dir, output_dir, resume=False) == [model_dir]
+    assert live_baseline_dirs(model_dir, output_dir, resume=True) == [model_dir, output_dir]
+    assert read_live_baseline(*live_baseline_dirs(model_dir, output_dir, False)) is None, \
+        "全新一轮读到了旧 output_dir 的基线"
+    assert read_live_baseline(*live_baseline_dirs(model_dir, output_dir, True)) == \
+        pytest.approx(0.93)
 
 
 # ---------------------------------------------------------------- _preflight
@@ -124,3 +172,21 @@ def test_preflight_checks_gamma_even_when_it_is_a_buffer():
     with pytest.raises(SystemExit) as exc:
         _preflight(m, _args())
     assert "gamma" in str(exc.value)
+
+
+def test_preflight_rejects_gamma_above_one():
+    """数学审计 F6：γ>1 让衰减项随距离增长，闭式扫描会溢出，必须拒绝。"""
+    m = _model()
+    with torch.no_grad():
+        m.blocks[0].msr.gamma[0] = 1.5
+    with pytest.raises(SystemExit) as exc:
+        _preflight(m, _args())
+    assert "越界" in str(exc.value)
+
+
+def test_preflight_accepts_gamma_equal_to_one():
+    """γ=1 是“完全不衰减”，数值上安全；边界不能误伤。"""
+    m = _model()
+    with torch.no_grad():
+        m.blocks[0].msr.gamma[0] = 1.0
+    _preflight(m, _args())

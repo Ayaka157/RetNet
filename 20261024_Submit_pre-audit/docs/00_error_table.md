@@ -8,7 +8,7 @@
 
 ## 0. In One Sentence
 
-The common pattern across the thirteen P0s is not "some line was written wrong" but that **the guard and the property it claims to guard are not the same thing**:
+The common pattern across the P0 items is not "some line was written wrong" but that **the guard and the property it claims to guard are not the same thing**:
 counting parameters without reading their values, checking a path without checking the data, writing a comment instead of writing a check, writing a status table instead of generating one.
 The principle for this round of fixes is that every guard must be provably able to fail, and its failure point must land on the property it claims to guard.
 
@@ -30,7 +30,7 @@ The principle for this round of fixes is that every guard must be provably able 
 | E10 | P0 | Pack-building calls did not pass `--add-eos`, the `auto` field leaked into metadata | Fixed | explicit `--add-eos` in the call string + body field + fail fast |
 | E11 | P0 | Built 16K packs knowing there were no boundaries | Fixed | any source with `add_eos=false` is rejected |
 | E12 | P0 | Flat row slicing had no document boundaries, the `require_eos` pass-through was a broken chain | Fixed | `Stage.require_eos` through the whole chain + spot checks |
-| E13 | P0 | GC deleted the only copy without checking whether it was rebuildable | Fixed | producer writes the proof + `gc_stage` three-layer check + validation set protection |
+| E13 | P0 | GC deleted the only copy without checking whether it was rebuildable | Fixed | producer writes the proof; `gc_stage` accepts 4 proof forms incl. legacy `manifest.json`; validation set protected |
 | E14 | P0 | `val_dir` overlapped the training data | Fixed | three-layer check: path + declared provenance + row content |
 | E15 | P0 | Best checkpoint chosen on a contaminated `eval_loss` | Fixed | training-time selection disabled; offline `eval_holdout.py` |
 | E16 | P0 | parallel did two extra normalizations, not equivalent to chunkwise | Fixed | removed the two private normalizations |
@@ -40,7 +40,7 @@ The principle for this round of fixes is that every guard must be provably able 
 | E20 | P1 | plan branch did not pass `eval_batch_mult` | Fixed | passed in both branches |
 | E21 | P1 | recurrent looped token by token | Fixed | `tgt_len==1` fast path (including a test that it really took the fast path) |
 | E22 | P1 | `logits.float()` materialized `[B,L,V]` | Fixed | chunking by byte budget + chunk-count assertion at the production shape |
-| E23 | P2 | No test checked whether parameters receive gradients | Fixed | 6 new test files; every guard has a backward case |
+| E23 | P2 | No test checked whether parameters receive gradients | Fixed | 7 new test files; every **code** fix has a case that goes red when reverted |
 | N01 | P0 | `reinit_gamma` worked per layer instead of per head | Fixed | per-head `build_gamma` + shard merge + key-set assertion |
 | N02 | P1 | gamma median computed with dead heads mixed in | Documentation correction | the report now gives both "all heads" and "live heads" figures |
 | N03 | P1 | Layer width for layers 18/19 measured on the wrong basis | Documentation correction | per-tensor live row/column statistics |
@@ -76,16 +76,28 @@ buffers — with `use_gla=False`, gamma is a buffer, so that check was dead in t
 ### E07 Gradient Coverage
 
 The old implementation had only a comment. The new `GradCoverageCallback` registers a backward hook on every `requires_grad` parameter
-at construction time and records `grad.abs().max()` (it cannot wait for `on_step_end` and read `p.grad`: HF has already called zero_grad),
-summarizes the dead parameters at the end of step 1, and raises SystemExit when the element fraction exceeds `--dead_grad_tol` (default 2%).
-`tests/test_grad_coverage.py` proves it goes red by freezing one parameter.
+at construction time and counts, **per element**, how many elements receive a non-zero gradient (it cannot wait for `on_step_end` and
+read `p.grad`: HF has already called zero_grad). At the end of step 1 it reports the dead-element total, subtracts the
+**known zero-weight mass** of each parameter (that mass is E08's job), and raises `SystemExit` when the remaining
+"unexplained" share exceeds `--dead_grad_tol` (default 2%). Counting per element is the 2026-10-24 correction: the previous
+version recorded only `grad.abs().max()` per tensor, so a tensor with zeroed rows/columns was counted alive as soon as one
+element had gradient. The per-parameter subtraction is what lets a 67 %-zero checkpoint run while still refusing a freshly
+frozen non-zero tensor. `embedding.weight` is judged at parameter level because its gradient is sparse by construction
+(only token rows present in the batch). `tests/test_grad_coverage.py` proves it goes red by freezing one parameter and by
+zeroing half the gradient rows of a non-zero tensor; a third case proves known zero-weight mass alone does not stop training.
 
 ### E08 Live Parameters
 
 `live_param_ratio` counts non-zero elements; `check_live_ratio` is a pure function that distinguishes four cases:
-pass / explicit `--allow_dead_params` / consistent with the historical baseline / reject.
-The historical baseline is written to `live_params.json` by `write_live_baseline` after training has started successfully.
-This way "the new model is broken" is still rejected, "resuming from a deliberately pruned checkpoint" can proceed, and both are logged.
+pass / explicit `--allow_dead_params` / consistent with the recorded baseline / reject.
+The baseline is written to `live_params.json` by `write_live_baseline` after every successful training run.
+2026-10-24 (P0-2): the comparison baseline is now `ratio_ref`, which is **monotone non-decreasing** — a run admitted
+inside the 2 % tolerance does not lower it. Previously the file stored `ratio_min = min(previous, ratio)`, so 12 runs at
+−1.9 % ratcheted 0.330 → 0.102 while the guard kept saying yes. `ratio_min` is still recorded for trend display only.
+The `output_dir` baseline is trusted only under `--resume`; a fresh run that reuses an old output directory no longer
+lets a stale file exempt a broken initialisation. `tests/test_preflight_live.py` replays the 12-run erosion sequence,
+checks legacy-file fallback, and checks the resume-only rule; the two real paths ("33 % + switch can start / without it
+is refused") are still covered.
 
 ### E09–E11 Pack-Building Pipeline
 
@@ -98,16 +110,25 @@ In an environment without a tokenizer these three are explicit skips, not fake p
 The `_FlatStage` error message told operators to write `require_eos: false`, but `Stage` had no such field,
 `parse_plan` dropped it, and `train.py` did not pass it when building the stage dict — so the error could never be fixed.
 Now `Stage.require_eos` is a first-class field, `parse_plan` parses it, `plan_stage_specs` passes it through,
-and the hot-update signature includes it; `tests/test_plan_eos.py` walks from JSON to `stage_ready` to verify it works.
+and the hot-update signature includes it. 2026-10-24 (P0-3/P2-2): the signature change alone was not enough for an
+**already-open** stage, because `update_stages` reused cached objects by `(name, data_dir)`; the stage is now reopened
+when any open-time field changes, and an invalid edit (e.g. `require_eos: true` on a boundary-free stream) is rejected
+transactionally so training keeps the previous stage instead of crashing later. `tests/test_plan_eos.py` walks from
+JSON to `stage_ready`, opens the stage first, and checks the weight/exclude/require_eos reload paths and the rejection.
 
 ### E13 GC and the Rebuildability Proof
 
 The first fix required `rebuild_cmd`/`source_ids`, but the producer never wrote either key — so "deleting the wrong thing"
 became "never deleting anything", and the 6 `gc:true` stages in the plan freed 0 bytes.
-Now the producer writes argv plus `rebuild_cmd` and `source_ids` into meta; GC accepts three kinds of proof:
-`rebuild_cmd`, `source_ids`, and the legacy producer's `sources+text_fields`.
-`protect()` registers the validation set directory, and `gc_stage` refuses to delete it using the normalized path (the old docstring said so, the function body did not).
-`tests/test_producer_gc.py` runs the real producer loop end to end instead of using hand-written fixtures.
+Now the producer writes argv plus `rebuild_cmd` and `source_ids` into meta; GC accepts four kinds of proof:
+`rebuild_cmd`, `source_ids`, the legacy producer's `sources+text_fields`, and — since 2026-10-24 — the
+`manifest.json` written by `prepare_pretrain_v2.py` (the real `data_cache/pretrain_v2` has no `meta.json` at all,
+so the historical `gc:true` stage still freed 0). The manifest proof also requires every shard being deleted to
+match a declared source prefix (`<source>_00000.npy`), so an unregistered file in the same directory blocks the
+deletion instead of being swept away. `protect()` registers the validation set directory, and `gc_stage` refuses
+to delete it using the normalized path (the old docstring said so, the function body did not).
+`tests/test_producer_gc.py` runs the real producer loop end to end, and covers the legacy manifest, the
+unregistered-shard refusal, and the malformed-manifest cases.
 
 ### E14 Same-Source Validation Set
 
@@ -162,10 +183,13 @@ and 40 chunks for the production shape B=16/L=2048. The test has two layers: num
 
 ### E23 Tests
 
-Six new test files were added (preflight, gradient coverage, plan eos, producer GC, shard re-initialization, evaluation probes),
-and several old tests that "could not fail for the reason they advertised" were fixed:
+Seven new test files were added (preflight, gradient coverage, plan eos, producer GC, shard re-initialization,
+evaluation probes, fused CE), and several old tests that "could not fail for the reason they advertised" were fixed:
 `rc in (0,1)` became `rc == 0` (the script no longer always returns 1 when `TARGET_PARAMS=0`),
 E21 gained branch counting, E22 gained structural assertions, and E14 was switched to genuinely different spellings.
+2026-10-24: the earlier "every fix has a test" wording was too broad. **Every code fix** now has a test that goes red
+when the fix is reverted; **documentation-only** fixes (N02/N03 and the prose/equation corrections) are guarded by
+`verify.py` A/E (byte-identical code excerpts) and by the counts in this file, not by a runtime test.
 
 ### N01 reinit_gamma
 
@@ -194,12 +218,12 @@ their current disposition is given item by item below, so that "only E/N were fi
 | Report item | Content | Current disposition |
 |---|---|---|
 | P0-1 | E22 chunking produced only one chunk at the production shape | Fixed: byte budget + chunk-count assertion (see E22) |
-| P0-2 | The E08 guard made the rescue plan unable to start | Fixed: `--allow_dead_params` + baseline (see E08) |
-| P0-3 | E12's escape hatch did not take effect | Fixed: `require_eos` through the whole chain (see E12) |
-| P0-4 | The check the E07 comment claimed did not exist | Fixed: a real callback (see E07) |
+| P0-2 | The E08 guard made the rescue plan unable to start | Fixed: `--allow_dead_params` + a non-ratcheting `ratio_ref` baseline (see E08) |
+| P0-3 | E12's escape hatch did not take effect | Fixed: `require_eos` through the whole chain, and an already-open stage is reopened (see E12) |
+| P0-4 | The check the E07 comment claimed did not exist | Fixed: a real per-element callback (see E07) |
 | P0-5 | The documentation status table contradicted the README, and verify did not check it | Fixed: `fix_status.py` as the single source + verify item G |
-| P0-6 | The GC guard could not be satisfied by the producer | Fixed: producer writes the proof + legacy-format compatibility + a real-producer test (see E13) |
-| P1-1 | The README test command and "56 passed" were not reproducible | Fixed: command changed to `cd code`; real count 82 passed / 4 skipped; the 5 out-of-scope files are explicitly excluded in conftest with an explanation |
+| P0-6 | The GC guard could not be satisfied by the producer | Fixed: producer proof + legacy `meta` + `prepare_pretrain_v2` manifest + a real-producer test (see E13) |
+| P1-1 | The README test command and "56 passed" were not reproducible | Fixed: command changed to `cd code`; current count 110 passed / 4 skipped; the 5 out-of-scope files are explicitly excluded in conftest with an explanation |
 | P1-2 | E17 was only half fixed, run_task still used 3 | Fixed: single constant + argv tests for both branches (see E17) |
 | P1-3 | E06 wiring untested, `--decay_1d` could not be passed in, gamma buffer check absent, step-ratio assertion did not exist | Fixed: `build_parser` unit tests + the flag in both directions + buffer check + optimizer-group assertion; the false "step 100/1000" promise was removed |
 | P1-4 | E15's three specifications were mutually exclusive | Fixed: unified as "training-time selection off + offline eval_holdout"; docs/02 rewritten |
@@ -207,26 +231,30 @@ their current disposition is given item by item below, so that "only E/N were fi
 | P1-6 | Two probes were missing from `eval_holdout.py` | Fixed: `--by-position` / `--ctx-ablation` + end-to-end tests (see N04) |
 | P1-7 | `reinit_gamma` silently truncated shards | Fixed: shard merge + key-set assertion + rejection of multiple files with no index (see N01) |
 | P1-8 | The `grow_500m` header contradicted the implementation | Fixed: header rewritten as a whole-segment gate mapping + layout assertions + a two-growth test; the premise that "the source's old gates are not inherited" is stated explicitly |
-| P1-9 | Seven technical errors in docs/01 | Fixed: six rewrites (9.2% direction, checkpoint layer semantics, resume field, bitwise equivalence, GC validation set, the two sets of DEFAULTS values, two-hour rebuild); rewritten uniformly by the generator |
+| P1-9 | Seven technical errors in docs/01 | Fixed: seven rewrites (9.2% direction, checkpoint layer semantics, resume field, bitwise equivalence, GC validation set, the two sets of DEFAULTS values, two-hour rebuild); rewritten uniformly by the generator |
 | P2-1 | `--eval_batches` was a dead parameter | Fixed: it is now a real cap on the number of evaluation rows |
-| P2-2 | flat `weight` lost, hot update dropped keys | Fixed: `_stage` passes weight; `Stage.signature` covers all fields; hot update passes `weight`/`require_eos` |
+| P2-2 | flat `weight` lost, hot update dropped keys | Fixed: `_stage` passes weight; `update_stages` reopens an already-open stage when any open-time field changed, and rejects an invalid active-stage edit transactionally (see E12) |
 | P2-3 | `retention_fast`'s matmul count and path were outdated | Fixed: 5 matmuls; points to `tests/test_fast_chunkwise.py`; reworded to "equivalent up to rounding, not bitwise" |
-| P2-4 | Citation markers were inserted into code fences | Fixed: `_add_citations._safe_insert` tracks fence state and moves them before the fence |
-| P2-5 | The dropout position in docs/04 was drawn wrong | Fixed: dropout sits inside MSR, before out_proj; the residual add has no dropout |
-| P2-6 | The line-count arithmetic in the docs/00 header | Fixed: this file was rewritten and no longer gives a total where "the sum of six files poses as seven" |
-| P2-7 | docs/03's "training is pinned to chunkwise" holds only for the task configuration | Fixed: it now states that it holds only when the launcher passes `mode=chunkwise`; running `train.py` directly defaults to parallel |
+| P2-4 | Citation markers were inserted into code fences | Fixed: `_add_citations._safe_insert` tracks fence state; paths and section anchors now match the current 00/02; an entry-point test runs both inserters |
+| P2-5 | The dropout position in docs/04 was drawn wrong | Fixed: the §1 and §4.6 equations both put Dropout before `W_O`; the residual add has no dropout |
+| P2-6 | The line-count arithmetic in the docs/00 header | Fixed: this file was rewritten, and the remaining counts were corrected (no "thirteen P0s", seven rewrites, seven new test files) |
+| P2-7 | docs/03's "training is pinned to chunkwise" holds only for the task configuration | Fixed: docs/03 now states the launcher caveat; docs/04 states it next to the chunked formula too |
 | P2-8 | Several tests could not fail for the reason they claimed | Fixed: each was converted to behavioral/structural assertions (E21/E22/E14/E12/E23) |
 | P2-9 | Blind spots in verify.py | Fixed: three new items — status table, literal contract, MANIFEST; the scope is written into the docstring and the README |
 | P2-10 | `_INDEX_CACHE` was unbounded | Fixed: OrderedDict LRU, capped at 8 |
-| P2-11 | fused CE computed the state for nothing and rebuilt the head on every chunk | Fixed: `need_state=False` skips the state einsum; the head's fp32 cast is done once per forward pass |
+| P2-11 | fused CE computed the state for nothing and rebuilt the head on every chunk | Fixed: `need_state=False` skips the state einsum; the head's fp32 cast is done once per forward pass; the backward now computes `p - onehot` instead of overwriting the target with -1, and a fused-vs-reference gradient test covers it |
 
 ---
 
 ## 4. Items Still Open
 
-1. **Facts about the data/checkpoints cannot be verified inside the snapshot** (`retnet_500m_v21_export`, `hf_pack_*`,
-   `val_pack` are not in the directory): the 67% zero parameters, the live-head gamma median, and whether the v22 mixture contains eos
-   all need one more run of `_preflight` / `eval_holdout.py` with the current code on the data machine before they can be settled.
-2. **The content layer of the validation set check is a sampled check**: the default cap is 200,000 lines and anything beyond it is not scanned; the declared-provenance layer depends on meta.json.
-3. **Offline selection has no one-click script**: a person has to run `eval_holdout.py` on each candidate checkpoint in turn.
-4. **The performance claims were not reproduced**: this snapshot verifies numerics and structure only, with no GPU benchmark.
+1. **The snapshot does not ship data/checkpoints**, so the numbers quoted here are historical
+   measurements. The §9 table in `04_math_and_loss.md` was re-measured on 2026-10-24 against the
+   real `checkpoints/retnet_500m_v21_export` (total 504,179,896; zero 338,196,736 = 67.0786 %);
+   re-run `_preflight` once on the data machine before relying on them for a new checkpoint.
+2. **The content layer of the validation set check is a sampled check**: the default cap is 200,000
+   lines and anything beyond it is not scanned; the declared-provenance layer depends on meta.json.
+3. **Offline selection has no one-click script**: a person has to run `eval_holdout.py` on each
+   candidate checkpoint in turn.
+4. **The performance claims were not reproduced**: this snapshot verifies numerics and structure
+   only, with no GPU benchmark.

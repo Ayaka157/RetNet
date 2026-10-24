@@ -100,12 +100,22 @@ The current 0.5B weights **do not enable** this branch, so it is only an option,
 The current 0.5B model has 504,179,896 parameters and was trained on 10.23B tokens, of which about 9.81B are unique,
 i.e. roughly 19.5 tokens/parameter. This ratio refers to Chinchilla's compute-optimal conclusion that model size and training token
 count should be scaled proportionally [15]4 (§3). Note that this is a **budget reference**, not an architecture change;
-the actual learnable parameters number only about 166M (see the next section), and the true ratio computed on learnable parameters is about 59 tokens/parameter.
+the actual non-zero parameters number 165,983,160, and the true ratio computed on non-zero
+parameters is about 59 tokens/parameter.
 
 ## 9. The Actual State After Growth (A Consequence, Not a Design Goal)
 
-Because new rows, new columns and the gate were zeroed at the same time during width growth, **338,120,704 elements (67.06%) of the current weights are exactly 0**,
-and the learnable parameters number about 166M; the effective width is a mixed width of "18 layers of d768 + 2 layers of d1024" rather than a uniform d1408.
+Because new rows, new columns and the gate were zeroed at the same time during width growth, **338,196,736 elements (67.0786 %) of the current weights are exactly 0**, and the non-zero
+parameters number 165,983,160. The **residual stream is 768 wide in every layer**, while the q/k
+weight width is 768 in layers 0–17 and 1024 in layers 18–19 (12 and 16 effective q/k heads; value
+1536/2048 → 12/16 heads), not a uniform d1408. The "18 layers of d768 + 2 layers of d1024"
+phrasing describes q/k **weights**, not the residual width. `gamma_new` is all zero, but
+`beta_new` is non-zero for 256 channels in `blocks.18/19.norm1/norm2`, so those layers' MSR/FFN
+inputs are 1024 wide on a learned constant; the q/k/v/g/ffn0 columns 768–1023 there are therefore
+**used**, not unused. On the real checkpoint at step 1, 24,768 non-zero weights (0.0049 %) receive
+no gradient: the per-head `gamma` and `group_norm.weight` entries of the dead value heads. See §9
+of `04_math_and_loss.md` for the measured table and E01–E08 in `docs/00_error_table.md` for the
+defect localisation.
 This is exactly the failure mode recorded by StackBERT: a zero-initialized identity growth is function-preserving but "most parameters are never trained"
 [6]2 (§2). It is not a new architectural design but follows from implementation defects in the growth scheme described in Sections 2 and 3;
 for the detailed localization see E01–E05 in `docs/00_error_table.md`.

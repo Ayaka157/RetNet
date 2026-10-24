@@ -112,6 +112,13 @@ class MultiScaleRetention(nn.Module):
         self.d_model = d_model
         self.num_heads = num_heads
         self.key_dim = d_model // num_heads
+        # 2026-10-24（数学审计 F14）：rotate_every_two / repeat_interleave(2)
+        # 都假设 key_dim 是偶数；奇数的 K 会在第一次前向才以 shape 错误炸掉。
+        # 在构造时就拒绝，错误信息直接指出是 d_model/num_heads 的组合不合法。
+        if self.key_dim % 2 != 0:
+            raise ValueError(
+                f"key_dim = d_model / num_heads = {d_model} / {num_heads} = "
+                f"{self.key_dim} 必须是偶数：xPos 的成对旋转按 2 维一组工作。")
         self.value_dim = value_dim
         self.value_head_dim = value_dim // num_heads
         self.scale = self.key_dim ** -0.5
@@ -201,13 +208,24 @@ class MultiScaleRetention(nn.Module):
         # 见 docs/00 E16。
         return mask.to(dtype=dtype)
 
-    def _parallel_retention(self, q, k, v):
+    def _parallel_retention(self, q, k, v, state=None):
         bsz, _, tgt_len, _ = q.shape
         mask = self._decay_mask(tgt_len, q.device, q.dtype)
         scores = torch.matmul(q, k.transpose(-1, -2)) * mask
         # 2026-10-20: 删除了原来的 `scores / scores.detach().abs().sum(...)`。
         # 同一理由：这是 parallel 独有的第二次归一化，见 docs/00 E16。
-        return torch.matmul(scores, v)
+        output = torch.matmul(scores, v)
+        if state is not None:
+            # 2026-10-24（数学审计 F7）：parallel 以前**丢掉**传入的 past state，
+            # 于是 `_forward_hidden(..., mode="parallel", states=s)` 在 s 非零时
+            # 静默算的是另一个函数（probe: max|Δ|=0.2989）。这里补上 chunkwise
+            # 的同一个交叉项：位置 t 对 S_{-1} 的衰减是 γ^{t+1}。
+            idx = torch.arange(tgt_len, device=q.device)
+            gamma_pow = self.gamma.to(device=q.device, dtype=torch.float32)[:, None] \
+                ** (idx + 1)[None, :]                      # [H, L] = γ^{t+1}
+            output = output + torch.matmul(
+                q * gamma_pow.to(dtype=q.dtype)[None, :, :, None], state)
+        return output
 
     def _parallel_final_state(self, k, v, state):
         bsz, _, tgt_len, key_dim = k.shape
@@ -285,7 +303,7 @@ class MultiScaleRetention(nn.Module):
         q, k, v, g = self._project_and_rotate(x, offset)
 
         if mode == "parallel":
-            output, new_state = self._parallel_retention(q, k, v), None
+            output, new_state = self._parallel_retention(q, k, v, state), None
             if return_state:
                 new_state = self._parallel_final_state(k, v, state)
         elif mode == "recurrent":
@@ -413,7 +431,10 @@ def _chunked_weighted_ce(logits, labels, wcodes=None, prompt_loss_weight=0.1,
     flat_labels = labels.reshape(-1)
     n = flat_logits.shape[0]
     if chunk_tokens is None:
-        chunk_tokens = ce_chunk_tokens(V, chunk_bytes)
+        # <=0 表示“整段不分块”（对照实验），与 config 字段的文档一致；
+        # 旧调用点在这里 fall back 回 64 MB，而函数本身把预算 clamp 成 1 token，
+        # 于是“<=0 = 整段”从未成立（P0-1 残留的 doc/impl 不一致）。
+        chunk_tokens = n if int(chunk_bytes) <= 0 else ce_chunk_tokens(V, chunk_bytes)
     chunk_tokens = max(1, int(chunk_tokens))
 
     w = None
@@ -622,10 +643,13 @@ class RetNetForCausalLM(PreTrainedModel):
             # docs/00 E22：不再对整段 logits 做 .float()（B=16,L=2048,V=20000 时
             # 那是约 2.6 GB 的 fp32 副本），改为按**字节预算**分块求 CE。
             # 数值与旧实现一致：同样的权重码、同样的“除以权重和”。
+            # 注意不要写 `or DEFAULT`：0 是“整段不分块”的合法值，不是缺失。
+            _ce_bytes = getattr(self.config, "ce_chunk_bytes", DEFAULT_CE_CHUNK_BYTES)
+            if _ce_bytes is None:
+                _ce_bytes = DEFAULT_CE_CHUNK_BYTES
             loss = _chunked_weighted_ce(
                 logits, labels, wcodes, self.config.prompt_loss_weight,
-                chunk_bytes=int(getattr(self.config, "ce_chunk_bytes",
-                                        DEFAULT_CE_CHUNK_BYTES) or DEFAULT_CE_CHUNK_BYTES))
+                chunk_bytes=int(_ce_bytes))
 
         return build_causal_lm_output(loss, logits)
 

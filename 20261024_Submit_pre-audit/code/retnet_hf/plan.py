@@ -502,10 +502,13 @@ def make_plan_callback(path=None, verbose: bool = True, check_every: int = 200):
             new = self.watcher.plan
             if new is None:
                 return
-            self.plan = new
             self._log(f"[plan] 检测到计划变更（plan_version {getattr(old,'plan_version',None)}"
                       f" -> {new.plan_version}）")
-            if new.total_steps != old.total_steps:
+            reschedule = new.total_steps != old.total_steps
+            lr_now_old = lr_now_new = None
+            stage_changed = ([s.signature() for s in new.stages]
+                            != [s.signature() for s in old.stages])
+            if reschedule:
                 # docs/00 E18：改总步数会把余弦重铺，当前 LR 可能**向上跳**。
                 # 上一轮就这样在训练中途把 LR 抬过两次，等于做了一次没人批准的
                 # 热重启；日志里只留下一行"余弦随之重铺"。
@@ -513,13 +516,37 @@ def make_plan_callback(path=None, verbose: bool = True, check_every: int = 200):
                 accept, lr_now_old, lr_now_new = should_accept_reschedule(
                     old, new, state.global_step)
                 if not accept:
-                    self.plan = old
                     print(
                         f"[plan] 拒绝本次计划变更：total_steps {old.total_steps} -> "
                         f"{new.total_steps} 会让当前 LR 从 {lr_now_old:.3e} 抬到 "
                         f"{lr_now_new:.3e}。若确实要重铺余弦，在该计划 JSON 里加 "
                         f"\"allow_reschedule\": true 后重新保存。", flush=True)
                     return
+            if stage_changed:
+                ds = self._dataset(trainer)
+                if ds is not None:
+                    # P2-2/P0-3：update_stages 是事务性的 —— 当前阶段改到不可用
+                    # （例如给无边界流写 require_eos: true）会抛错且不提交。
+                    # 这里保留旧计划继续训，并打印拒绝原因；不要让它等到下一个
+                    # batch 才在 DataLoader 里崩，也不要静默沿用旧参数。
+                    try:
+                        ds.update_stages([{"name": s.name,
+                                           "data_dir": str(s.resolved_dir()),
+                                           "mode": s.mode, "gc": s.gc,
+                                           "min_shards": s.min_shards,
+                                           "exclude": s.exclude,
+                                           "weight": s.weight,
+                                           "require_eos": s.require_eos}
+                                          for s in new.stages])
+                    except Exception as exc:                # noqa: BLE001
+                        print(f"[plan] 拒绝本次阶段变更：{type(exc).__name__}: {exc}\n"
+                              f"       继续使用旧阶段配置（{ds.active_name}）。",
+                              flush=True)
+                        return
+                    self._log(f"[plan] 语料阶段已更新为 {len(new.stages)} 段")
+                    self._stage_logged = None
+            self.plan = new
+            if reschedule:
                 state.max_steps = new.total_steps
                 self._log(
                     f"[plan] total_steps {old.total_steps} -> {new.total_steps}；"
@@ -527,21 +554,6 @@ def make_plan_callback(path=None, verbose: bool = True, check_every: int = 200):
                     + ("（上跳，相当于一次受控热重启，但优化器状态保留）"
                        if lr_now_new > lr_now_old * 1.02 else "")
                 )
-            if [s.signature() for s in new.stages] != [s.signature() for s in old.stages]:
-                ds = self._dataset(trainer)
-                if ds is not None:
-                    ds.update_stages([{"name": s.name, "data_dir": str(s.resolved_dir()),
-                                       "mode": s.mode, "gc": s.gc,
-                                       "min_shards": s.min_shards,
-                                       "exclude": s.exclude,
-                                       # E12/P2-2：热更新也必须带上这两个键，
-                                       # 否则改计划后 weight 静默变回 1、
-                                       # require_eos 静默变回 True。
-                                       "weight": s.weight,
-                                       "require_eos": s.require_eos}
-                                      for s in new.stages])
-                    self._log(f"[plan] 语料阶段已更新为 {len(new.stages)} 段")
-                    self._stage_logged = None
             self._apply_intervals(args, state)
 
     return _PlanCallback()

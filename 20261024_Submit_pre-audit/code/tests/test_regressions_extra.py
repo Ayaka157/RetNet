@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 import torch.nn.functional as F
 
@@ -199,3 +200,76 @@ def test_chunked_ce_splits_at_production_token_count(monkeypatch):
     assert all(s[0][0] <= 16384 for s in seen), f"有块超过字节预算：{seen}"
     assert sum(s[0][0] for s in seen) == n, "分块必须覆盖全部 token"
     assert all(s[1] == "torch.float32" for s in seen), "块内必须先转 fp32 再算 CE"
+
+
+def test_ce_chunk_bytes_zero_means_whole_segment(monkeypatch):
+    """P0-1 残留：config 注释说 `<=0` = 整段，实现却 fall back 到 64 MB。"""
+    import retnet_hf.modeling_retnet as MR
+
+    torch.manual_seed(0)
+    n, v = 37, 64
+    logits = torch.randn(1, n, v)
+    labels = torch.randint(0, v, (1, n))
+    wcodes = torch.ones(1, n, dtype=torch.long)
+    seen = []
+    real_ce = MR.F.cross_entropy
+    monkeypatch.setattr(
+        MR.F, "cross_entropy",
+        lambda inp, target, *a, **kw: (seen.append(inp.shape[0]),
+                                       real_ce(inp, target, *a, **kw))[1])
+    MR._chunked_weighted_ce(logits, labels, wcodes, 0.1, chunk_bytes=0)
+    assert seen == [n], f"chunk_bytes=0 应该只切一块（整段），实际 {seen}"
+
+
+def test_model_forward_honours_ce_chunk_bytes_zero(monkeypatch):
+    """调用点不能写 `or DEFAULT`：0 是合法值。"""
+    import retnet_hf.modeling_retnet as MR
+
+    torch.manual_seed(0)
+    cfg = RetNetHFConfig(vocab_size=64, d_model=32, num_layers=1, num_heads=2,
+                         value_dim=64, ffn_dim=64, dropout=0.0, use_gla=True,
+                         ce_chunk_bytes=0)
+    m = RetNetForCausalLM(cfg)
+    ids = torch.randint(1, 64, (1, 8))
+    seen = []
+    real_ce = MR.F.cross_entropy
+    monkeypatch.setattr(
+        MR.F, "cross_entropy",
+        lambda inp, target, *a, **kw: (seen.append(inp.shape[0]),
+                                       real_ce(inp, target, *a, **kw))[1])
+    m(input_ids=ids, labels=ids, wcodes=torch.ones_like(ids))
+    assert seen == [8], f"模型 forward 无视了 ce_chunk_bytes=0：{seen}"
+
+
+# ---------------------------------------------------------------- F7 / F14
+def test_parallel_with_a_past_state_matches_chunkwise():
+    """数学审计 F7：parallel 以前丢掉 past state，非零 state 时静默算错。
+
+    chunkwise 的交叉项是 γ^{t+1} q_t S_{-1}；parallel 必须补上同一项。
+    """
+    m = _model()
+    ids = torch.randint(1, 128, (1, 16))
+    torch.manual_seed(3)
+    state = torch.randn(1, 2, 16, 32)
+    with torch.no_grad():
+        lp = m._forward_hidden(ids, mode="parallel",
+                               states=[state.clone() for _ in m.blocks])
+        lc = m._forward_hidden(ids, mode="chunkwise",
+                               states=[state.clone() for _ in m.blocks],
+                               chunk_size=8)
+    diff = (lp - lc).abs().max().item()
+    scale = max(lp.abs().max().item(), 1.0)
+    assert diff <= 0.05 * scale, f"parallel+state != chunkwise: max|Δ|={diff:.3e}"
+    # 空 state 的旧行为必须保持
+    with torch.no_grad():
+        lp0 = m._forward_hidden(ids, mode="parallel")
+        lc0 = m._forward_hidden(ids, mode="chunkwise", chunk_size=8)
+    assert torch.allclose(lp0, lc0, atol=0.02 * max(lp0.abs().max().item(), 1.0))
+
+
+def test_odd_key_dim_is_rejected_at_construction():
+    """数学审计 F14：rotate_every_two 假设 key_dim 为偶数，奇数必须早失败。"""
+    cfg = RetNetHFConfig(vocab_size=64, d_model=36, num_layers=1, num_heads=4,
+                         value_dim=72, ffn_dim=72, dropout=0.0, use_gla=True)
+    with pytest.raises(ValueError, match="偶数"):
+        RetNetForCausalLM(cfg)

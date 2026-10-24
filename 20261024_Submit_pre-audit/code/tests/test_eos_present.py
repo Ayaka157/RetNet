@@ -43,3 +43,24 @@ def test_can_opt_out_explicitly(tmp_path: Path):
     _write_shard(tmp_path / "shard_00000.npy", (SEQ + 1) * 50, with_eos=False)
     st = _FlatStage("noeos", tmp_path, SEQ, require_eos=False)
     assert len(st) == 50
+
+
+def test_eos_in_the_tail_of_a_shard_is_found(tmp_path: Path):
+    """F13：旧实现只抽查每片**开头**，尾部才有 eos 的片会被误判为无边界。"""
+    p = tmp_path / "late_00000.npy"
+    rng = np.random.default_rng(1)
+    arr = rng.integers(3, 20000, size=(SEQ + 1) * 5000, dtype=np.int16)
+    arr[-1] = 2                                     # 唯一一个 eos 在最后一个 token
+    np.save(p, arr)
+    st = _FlatStage("late", tmp_path, SEQ, require_eos=True)
+    assert len(st) == 5000
+
+
+def test_the_same_boundary_check_still_rejects_a_shard_with_no_eos_anywhere(
+        tmp_path: Path):
+    p = tmp_path / "none_00000.npy"
+    rng = np.random.default_rng(2)
+    arr = rng.integers(3, 20000, size=(SEQ + 1) * 5000, dtype=np.int16)
+    np.save(p, arr)
+    with pytest.raises(ValueError, match="eos"):
+        _FlatStage("none", tmp_path, SEQ, require_eos=True)

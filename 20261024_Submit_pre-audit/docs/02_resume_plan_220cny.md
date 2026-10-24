@@ -8,10 +8,13 @@
 > 1. **E15 became "selection off during training + offline selection"**. The first draft said "keep `load_best_model_at_end`,
 >    it is a hard prerequisite", which is the opposite of the code; the code now has it off, and selection is done offline with `eval_holdout.py`.
 > 2. **E08 gained `--allow_dead_params`**: this plan starts from a pruned checkpoint with 33% live parameters, and
->    without this switch `_preflight` refuses to start training (this is exactly audit item P0-2).
-> 3. **E12's `require_eos: false` now really takes effect** (throughout the `Stage`/`parse_plan`/stage-dict chain).
+>    without this switch `_preflight` refuses to start training (this is exactly audit item P0-2). The baseline it
+>    writes is the monotone `ratio_ref`; an admitted 2% drop no longer lowers the next run's reference, and an old
+>    `output_dir` baseline is only read under `--resume`.
+> 3. **E12's `require_eos: false` now really takes effect** (throughout the `Stage`/`parse_plan`/stage-dict chain,
+>    and an already-open stage is reopened when the plan changes it; an impossible edit is rejected transactionally).
 > 4. **Both context probes are implemented**; see §5.3 for the commands and output fields. No more "about 40 lines still to be written".
-> 5. **Test counts follow what this snapshot measured**: `cd code && python -m pytest tests -q` → 82 passed / 4 skipped.
+> 5. **Test counts follow what this snapshot measured**: `cd code && python -m pytest tests -q` → 110 passed / 4 skipped.
 > 6. Removed the quotation markers inside the §6 code block from the first draft (they used to slice the pseudo-code into prose).
 
 ---
@@ -45,17 +48,17 @@ and no veto test can stop the loss early within the first 0.25B.
 | ID | Current behavior | How this plan uses it | What happens if unmet |
 |---|---|---|---|
 | E06 | `--no_decay_1d` is **on by default**; `--decay_1d` is the inverse switch; `DecayGuardCallback` asserts at training start that 1-D parameters are not in a `weight_decay>0` group | Pass no switch at all (default on) | Within 500 steps the live-head gamma keeps being pushed down by wd, and ¥150 buys back v21's end point |
-| E07 | `GradCoverageCallback` counts zero-gradient parameters after step 1 and stops when the element share exceeds `--dead_grad_tol` (default 2%) | Default threshold; check the dead-parameter list in the log first | Dead parameters run silently through the whole run |
-| E08 | `_preflight` refuses when the live-parameter ratio is <95%, unless `--allow_dead_params` is given or it matches the `live_params.json` baseline | **Must pass `--allow_dead_params`** (the starting point has 33% live parameters) | The plan's very first command exits with SystemExit |
+| E07 | `GradCoverageCallback` counts, per element, the gradients that are zero after step 1 and stops when the **unexplained** share (non-zero weights with no signal; known zero-weight mass belongs to E08) exceeds `--dead_grad_tol` (default 2%) | Default threshold; check the dead-element list in the log first. On the real v21 checkpoint the unexplained share is 24,768 elements = 0.0049 % (per-head `gamma` and `group_norm.weight` of dead value heads), so the guard reports them without stopping | Dead/unused parameters run silently through the whole run |
+| E08 | `_preflight` refuses when the live-parameter ratio is <95%, unless `--allow_dead_params` is given or it is within 2% of the monotone `ratio_ref` baseline | **Must pass `--allow_dead_params`** on the first run (the starting point has 33% live parameters); the baseline it writes is never lowered by a later admitted drop, and `output_dir` is only trusted under `--resume` | The plan's very first command exits with SystemExit |
 | E12 | A plan stage only lets a boundary-free flat stream through when it writes `require_eos: false`; the default is True | This plan's `pretrain_v2` has eos, so **do not write false**; any future boundary-free pack must write it explicitly | A boundary-free stream is trained silently (or a misconfigured false lets it through) |
-| E13 | `gc_stage` requires that the meta can prove rebuildability (`rebuild_cmd`/`source_ids`/`sources+text_fields`), and refuses to delete the validation-set directory | **`gc:false`** on every stage of this plan (there is only one copy of the data) | The only copy is deleted after the first stage finishes and the later stages wait forever for data |
+| E13 | `gc_stage` requires proof of rebuildability (`rebuild_cmd`/`source_ids`/`sources+text_fields`, or the `prepare_pretrain_v2` `manifest.json` with matching shard prefixes), and refuses to delete the validation-set directory | **`gc:false`** on every stage of this plan (there is only one copy of the data). Legacy `manifest.json` is now accepted where the data really is a `prepare_pretrain_v2` output; it was not enough to save the plans that only have `meta.json`-less packs of another shape | The only copy is deleted after the first stage finishes and the later stages wait forever for data |
 | E14 | Three-layer same-source check for the validation set (path / declared source / row hashes) | Use `data_cache/val_pack` for `val_dir`; startup prints the number of scanned rows | eval_loss is contaminated, so both selection and the criterion are invalid |
 | E15 | **No selection** during training (`load_best_model_at_end=False`); checkpoints are saved purely by step count | Compare candidate checkpoints offline with the §5.4 commands after training | The contaminated eval_loss picks the wrong checkpoint |
 | E16/N04 | Evaluation is pinned to `mode=chunkwise` with the same `chunk_size` as training | Re-measure the P1 baseline with the current code; old numbers are only a delta reference | Training and evaluation are not the same function |
 | E17 | `save_total_limit` comes from the single constant 4 in `retnet_hf/defaults.py` | Write 4 explicitly in the task JSON; the plan branch also passes it | The best checkpoint is deleted by mtime rotation |
 | E18 | Hot-changing the total step count is refused by default (when it would make the current LR jump up >2%) | To extend the budget, write `"allow_reschedule": true` in the JSON and accept one controlled hot restart | An unapproved LR jump |
 | E20 | The plan branch also passes `eval_batch_mult` | Write `eval_batch_mult: 2` in the task JSON | Evaluation overhead is 6.6% instead of 2.9% |
-| E22 | Cross-entropy is chunked by a byte budget (64 MB, 838 tokens/chunk at V=20000) | Defaults are fine; if GPU memory is still tight, use `RETNET_FUSED_CE=1` for the fused path | About 2.6 GB extra materialized per step |
+| E22 | Cross-entropy is chunked by a byte budget (64 MB, 838 tokens/chunk at V=20000); `ce_chunk_bytes<=0` really means "one segment" | Defaults are fine; if GPU memory is still tight, use `RETNET_FUSED_CE=1` for the fused path (its gradient now matches `F.cross_entropy`, `tests/test_fused_ce.py`) | About 2.6 GB extra materialized per step |
 | P2-1 | `--eval_batches N` is a real cap on evaluation rows; default 0 = no limit | Unlimited by default; write N in the task JSON when evaluation cost must be controlled | Evaluation runs over the whole val set and wastes money |
 
 `run_task.py` translates the switches above into argv; `--dry` lets you check this directly:
@@ -370,7 +373,7 @@ if plan_file_parse_error or total_steps decreased mid-run:  stop_graceful()
 1. **Build the mixtures (local, ¥0)**: hard-link to `data_cache/rescue_m1|m2|m3/` per §3.2 and
    count the shards: 34 / 37 / 25 `.npy` files.
 2. **Assemble `val_pack`**: §3.4, 5 shards → 2,178 rows × 2049; `val.wcode.npy` all 1s; write `meta.json`.
-3. **Run the tests (local CPU is enough)**: `cd code && python -m pytest tests -q` → 82 passed / 4 skipped;
+3. **Run the tests (local CPU is enough)**: `cd code && python -m pytest tests -q` → 110 passed / 4 skipped;
    then run `python tests/test_plan_gc.py` and `test_plan_pipeline.py` manually.
 4. **First thing on the machine (5 minutes)**: `nvidia-smi`; confirm the unit price is still ≤¥14.5/h;
    load from `v21_export`, run 3 steps, and print `params` and `live=(p!=0).sum()`.

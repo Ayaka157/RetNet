@@ -83,10 +83,12 @@ EXPL["retnet_hf/train.py::_sync_resume_state"] = E(
 
 EXPL["retnet_hf/train.py::_preflight"] = E(
     "开训前的硬检查，在模型加载之后、构造 Trainer 之前调用。它做两件事："
-    "第一，扫权重数值统计“非零参数占比”，低于 95% 直接 SystemExit，"
-    "因为参数量是从 config 数出来的，哪怕 67% 精确为 0 也会打印 504M（E08）；"
-    "第二，收集所有 msr.gamma 并打印分布，出现 <=0 直接拒绝，避免 log(0) 让整层 NaN（E06）。"
-    "它只查开训前能查的东西；训练中 gamma 是否被衰减，由单独的 step 比值断言负责。",
+    "第一，扫权重数值统计“非零参数占比”，低于 95% 时由 check_live_ratio 判定——"
+    "新模型直接 SystemExit，剪枝/生长的检查点可用 --allow_dead_params 或 ratio_ref 基线放行"
+    "（E08）；第二，收集所有 msr.gamma 并打印分布，出现 <=0 或 >1 直接拒绝："
+    "<=0 让 log(0) 变成 NaN，>1 让衰减项随距离增长、闭式扫描溢出（E06 + 数学审计 F6）。"
+    "训练中 gamma 是否被 weight decay 压小，由 DecayGuardCallback 直接查优化器分组；"
+    "这里只查开训前能查的东西。",
     ["E06", "E08"],
 )
 
@@ -96,7 +98,8 @@ EXPL["retnet_hf/modeling_retnet.py::_chunked_weighted_ce"] = E(
     "本函数按**字节预算**反推每个分块的 token 数（默认 64 MB，V=20000 时 838 token/块），"
     "每块只把 [chunk,V] 转 fp32，生产形状 B=16/L=2048 因此切出 40 块而不是旧实现的一块。"
     "权重码语义与旧实现完全一致：pad=0 不计、reply/plain=1、prompt=prompt_loss_weight，"
-    "最后除以权重和；没有 wcodes 时退化为普通均值。显式传 chunk_tokens 可覆盖预算（测试用）。",
+    "最后除以权重和；没有 wcodes 时退化为普通均值。显式传 chunk_tokens 可覆盖预算（测试用）；"
+    "chunk_bytes<=0 现在真的表示“整段一块”，旧调用点却 fall back 回 64 MB，是 P0-1 的 doc/impl 不一致。",
     ["E22"],
 )
 
@@ -128,8 +131,10 @@ EXPL["retnet_hf/train.py::assert_val_disjoint"] = E(
 EXPL["retnet_hf/data.py::_FlatStage._check_boundaries"] = E(
     "抽查 flat 分片里有没有 eos，没有就拒绝打开（E12）。flat 流按固定宽度切片，"
     "切点与文档边界无关；如果分词时没加 eos，模型看到的是“上一篇末行 + 下一篇开头”，"
-    "于是学会忽略远距离内容。这里只抽查前 2M token（一片有 2.5e8，全扫太贵），"
-    "足以发现“整包没有边界”；确属有意为之的流，必须在计划里显式写 require_eos: false。",
+    "于是学会忽略远距离内容。这里只抽查约 2M token（一片有 2.5e8，全扫太贵），"
+    "足以发现“整包没有边界”；确属有意为之的流，必须在计划里显式写 require_eos: false。"
+    "2026-10-24（数学审计 F13）：旧实现每片只取开头 2M/片数 个 token，eos 只出现在后段的"
+    "分片会被误判为无边界；现在每片取 8 个等距的连续小窗口，把抽查摊到整片。",
     ["E12"],
 )
 
@@ -142,7 +147,9 @@ EXPL["retnet_hf/train.py::main"] = E(
     "或历史基线放行）；E12 对应 plan_stage_specs 把 require_eos 带进数据集；"
     "E14 对应 assert_val_disjoint 的三层检查；E15 是 load_best_model_at_end=False；"
     "E17 的默认值来自 retnet_hf/defaults.py 单一常量；P2-1 把 --eval_batches 落成真正的"
-    "评测行数上限。训练成功后在 rank 0 写 live_params.json 作为下次续训的基线。",
+    "评测行数上限。训练成功后在 rank 0 写 live_params.json 作为下次续训的基线；"
+    "读取基线时 model_dir 总是可信，output_dir 只在 --resume 时加入（P0-2：否则复用旧输出"
+    "目录的残留基线会豁免坏掉的新模型）。",
     ["E06", "E07", "E08", "E12", "E14", "E15", "E20"],
 )
 
@@ -179,10 +186,13 @@ EXPL["retnet_hf/modeling_retnet.py::theta_shift"] = E(
 )
 
 EXPL["retnet_hf/modeling_retnet.py::MultiScaleRetention.__init__"] = E(
-    "构建一个多尺度 retention 层：按头计算 key_dim 与 value_head_dim，注册每头独立的"
+    "构建一个多尺度 retention 层：按头计算 key_dim 与 value_head_dim，注册每层每头独立的"
     "衰减率 gamma（use_gla 时是可学习参数，初值严格取 1-2^(-5-h)），注册 xPos 的频率表，"
     "并建立 q/k/v/g/out 五个无 bias 线性层与一个 GroupNorm。gamma 的初值公式决定了"
-    "22 个头从短记忆到长记忆的分布，任何把它整体置零或置一的改动都会破坏多尺度设计。",
+    "22 个头从短记忆到长记忆的分布，任何把它整体置零或置一的改动都会破坏多尺度设计。"
+    "2026-10-24 增加两项硬检查：d_model 必须能被 num_heads 整除之外，key_dim 还必须是偶数"
+    "（xPos 的 rotate_every_two 按 2 维一组旋转，奇数会在第一次前向才以 shape 错误炸掉，"
+    "数学审计 F14）；gamma 的定义域是 (0,1]，越界由 _preflight 拒绝（F6）。",
     [],
 )
 
@@ -233,8 +243,9 @@ EXPL["retnet_hf/modeling_retnet.py::MultiScaleRetention._parallel_retention"] = 
     "并行路径：先算 q 与 k 转置的内积，再乘衰减掩码，最后乘 v。2026-10-20 删掉了"
     "原来那句 scores 除以按行绝对值和的归一化——它是 parallel 独有的第二次归一化，"
     "chunkwise 与 recurrent 都没有，制造了训练与推理之间的不等价（E16）。"
-    "现在这条路径与 chunkwise 只差分块方式、不差数学；但 prefill 走 parallel、"
-    "解码走 recurrent 的拼接仍需要一条数值回归测试来锁住。",
+    "2026-10-24（数学审计 F7）补上了传入 past state 时的交叉项 (q·gamma^{t+1})·S_{-1}："
+    "旧实现只在 return_state 里用 state 更新状态，输出却完全忽略它，于是非零 state 下"
+    "parallel 与 chunkwise 算的不是同一个函数（probe max|Δ|=0.2989）。现在两条路径一致。",
     ["E16"],
 )
 
@@ -266,8 +277,9 @@ EXPL["retnet_hf/modeling_retnet.py::MultiScaleRetention.forward"] = E(
     "按 mode 分派到 parallel、recurrent 或 chunkwise，再把输出交给 GroupNorm、"
     "与 silu(g) 做逐元素门控、过 dropout 与 out_proj。三条路径共享同一组权重；"
     "2026-10-20 删除 parallel 独有的两次归一化之后，它们在数学上一致，"
-    "差别只剩分块与循环的实现方式（E16）。训练走 chunkwise，生成 prefill 走 parallel，"
-    "解码走 recurrent。",
+    "2026-10-24 又让 parallel 在 state 非零时补上交叉项，于是任意 state 下也一致（E16/F7）。"
+    "训练走 chunkwise（launcher 显式指定；直接跑 train.py 默认仍是 parallel），"
+    "生成 prefill 走 parallel，解码走 recurrent。",
     ["E16", "E21"],
 )
 
@@ -362,8 +374,9 @@ EXPL["retnet_hf/modeling_retnet.py::RetNetForCausalLM._forward_hidden"] = E(
 EXPL["retnet_hf/modeling_retnet.py::RetNetForCausalLM.forward"] = E(
     "Trainer 兼容的前向：解析 mode 与 chunk_size（None 时回落到 config），"
     "按是否融合交叉熵选择损失路径；非融合路径交给 _chunked_weighted_ce 分块计算（E22），"
-    "不再对整段 logits 做 .float()。E14/E15 的验证集问题最终也体现在这里的 loss 上："
-    "只要 val_dir 与训练目录相交，这个数就不可信。",
+    "不再对整段 logits 做 .float()。ce_chunk_bytes 原样传下去：0 是“整段一块”的合法值，"
+    "调用点不能写 `or DEFAULT` 把它吞掉（P0-1 残留）。E14/E15 的验证集问题最终也体现在"
+    "这里的 loss 上：只要 val_dir 与训练目录相交，这个数就不可信。",
     ["E22", "E14", "E15"],
 )
 
@@ -534,16 +547,28 @@ EXPL["retnet_hf/data.py::StagePackedDataset.__init__"] = E(
 )
 
 EXPL["retnet_hf/data.py::StagePackedDataset.update_stages"] = E(
-    "替换阶段列表（计划热更新时调用），并按 (name, data_dir) 复用已经打开的阶段对象，"
-    "避免热更新时重复 mmap。活动阶段索引会被夹到新列表范围内。"
-    "它只改数据源，不动 DataLoader 与优化器，这是“不重启换语料”的实现位置。",
-    ["E19"],
+    "替换阶段列表（计划热更新时调用）。是否复用已打开的阶段对象由 _stage_open_key 决定："
+    "只有打开时依赖的全部字段（name/data_dir/mode/weight/exclude/require_eos）都没变才复用。"
+    "2026-10-24（P2-2/P0-3）：旧实现只按 (name, data_dir) 复用，于是对已打开的阶段改 "
+    "weight / require_eos / mode / exclude 会被静默忽略——计划改了、训练还用旧参数。"
+    "现在参数变了就丢弃缓存；若变的是**当前阶段**则立即重开，让它当场生效。更新是事务性的："
+    "重开失败（例如把无边界流改成 require_eos: true）会抛错且不提交，由 plan 回调拒绝这次"
+    "计划变更并继续用旧阶段，而不是等到下一个 batch 在 DataLoader 里崩。",
+    ["E12", "E19"],
 )
 
 EXPL["retnet_hf/data.py::StagePackedDataset._stage"] = E(
-    "按需打开第 i 段：根据 mode 选择 packed 或 flat（auto 时看目录里有没有 train.ids.npy），"
-    "构造对应的阶段对象并缓存，同时打印阶段名与行数。任何构造失败都会在这里响亮报错，"
+    "按需打开第 i 段：缓存命中就直接返回，否则交给 _open_stage 构造并缓存。"
+    "惰性打开是“训练中途才上传下一段数据”的前提；打开失败会在这里响亮报错，"
     "而不是等到采样时才发现。",
+    ["E12"],
+)
+
+EXPL["retnet_hf/data.py::StagePackedDataset._open_stage"] = E(
+    "构造阶段对象的唯一入口（缓存与热更新共用）。根据 mode 选择 packed 或 flat"
+    "（auto 时看目录里有没有 train.ids.npy），把 weight/exclude/require_eos 全部传给"
+    "对应的 Stage 类，成功后打印阶段名、模式与行数。把构造逻辑收在一处，是为了让"
+    "“打开时用了哪些参数”可以被 _stage_open_key 精确比较，避免两条路径参数不一致。",
     ["E12"],
 )
 
@@ -571,10 +596,11 @@ EXPL["retnet_hf/data.py::StagePackedDataset.refresh_stage"] = E(
 EXPL["retnet_hf/data.py::StagePackedDataset.gc_stage"] = E(
     "删除第 i 段的数据文件并返回释放字节数。四条安全约束全部在**函数体里**执行，"
     "不是文档承诺：只删本阶段登记的文件；目录被别的阶段引用时跳过；"
-    "目录被 protect() 登记为验证集时跳过；目录里必须有 meta.json 且能证明可重建。"
-    "可重建的证明认三种：rebuild_cmd（完整 argv）、source_ids，或旧产线的 "
-    "sources+text_fields。没有“两小时内可重建”的时间约束——那只是以前生成器里的"
-    "文字，代码从来没有能力验证它。",
+    "目录被 protect() 登记为验证集时跳过；目录里必须有 meta.json 或 manifest.json 且能证明可重建。"
+    "可重建的证明认四种：rebuild_cmd（完整 argv）、source_ids、旧产线的 sources+text_fields，"
+    "以及 2026-10-24 新增的 prepare_pretrain_v2 manifest.json（真实 pretrain_v2 没有 meta.json，"
+    "旧检查让它永远释放 0 字节）。manifest 证明还要求每个待删分片的文件名能对上 manifest 里的"
+    "来源前缀，避免把同目录里无主的数据一起删掉。没有“两小时内可重建”的时间约束。",
     ["E13"],
 )
 
@@ -621,9 +647,12 @@ EXPL["retnet_hf/fused_ce.py::_fused_forward"] = E(
 )
 
 EXPL["retnet_hf/fused_ce.py::_fused_backward"] = E(
-    "融合交叉熵的反向：按同样的分块重算 logits 与 softmax，减去 onehot 后乘权重码与上游梯度，"
-    "分别累加出对隐状态与输出头权重的梯度。代价是反向多一遍 LM head 的 GEMM，"
-    "换来的是完全不需要 [N,V] 常驻显存。权重码语义与 modeling 里的损失完全一致。",
+    "融合交叉熵的反向：按同样的分块重算 logits 与 softmax，**目标位置减 1**（p - onehot），"
+    "再乘权重码与上游梯度，分别累加出对隐状态与输出头权重的梯度。代价是反向多一遍 LM head "
+    "的 GEMM，换来的是完全不需要 [N,V] 常驻显存。2026-10-24（数学审计 F1）：旧实现用 "
+    "scatter_(..., -1.0) **覆盖**目标项，正确值是 p_y-1，于是目标项梯度差 +p_y；"
+    "前向 loss 不受影响（它用 lse-z_y），loss 等价测试抓不到。"
+    "tests/test_fused_ce.py 现在逐元素比对 loss 与两个梯度。",
     ["E22"],
 )
 
@@ -763,58 +792,76 @@ CITE: dict[str, list[str]] = {
 # E22 的字节预算、E13 的可重建证明、P2-1 的评测上限）。旧提交里这些要么不存在，
 # 要么只是一句注释；现在它们是真代码，因此必须逐条进入 01。
 
+EXPL["retnet_hf/train.py::live_baseline_dirs"] = E(
+    "决定基线该从哪些目录读（P0-2 的第二半）：model_dir 总是可信（检查点自带的记录）；"
+    "output_dir 里的 live_params.json 属于上一次 run，只有 --resume 才代表“接着同一个输出"
+    "目录继续”。全新一轮复用旧输出目录时，如果读到历史 run 的基线，初始化坏掉的新模型会"
+    "在 2% 容差内被误放行。把它抽成纯函数是为了让这条策略可以被测试直接断言。",
+    ["E08"],
+)
+
 EXPL["retnet_hf/train.py::read_live_baseline"] = E(
-    "读取历史 run 写在 live_params.json 里的活参数比例（E08）。按传入目录顺序找，"
-    "第一个可解析且落在 (0,1] 的值胜出；优先读 ratio_min（历史最低），"
-    "这样每轮悄悄掉 1%、又被重设基线抹掉的缓慢侵蚀不会漏过守卫。文件不存在或损坏都返回 None。"
-    "它的用途是让“从 33% 活参数的剪枝检查点继续训练”不必每次都手动加开关："
-    "只要上一次成功开训记录过基线，比例没有明显变差就自动放行。",
+    "读取历史 run 写在 live_params.json 里的活参数比例（E08）。按传入目录找，"
+    "取所有可解析且落在 (0,1] 的基线里最高的一个。2026-10-24（P0-2）起优先读 ratio_ref"
+    "（只升不降的比较基线），旧文件没有这个键时退回读最后一次实测的 ratio，**不再读 "
+    "ratio_min**——ratio_min 是历史最低值，旧实现拿它当基线，于是每一轮被放行的 1.9% 侵蚀"
+    "都会把基线再压低，12 轮后从 0.330 一路洗到 0.102。文件不存在或损坏都返回 None。",
     ["E08"],
 )
 
 EXPL["retnet_hf/train.py::write_live_baseline"] = E(
-    "把本次开训时的活参数数、总数、本次比例、历史最低比例（ratio_min）与时间写进 output_dir/live_params.json（E08）。"
-    "只在 rank 0、训练成功结束后调用；写入失败只告警，不会让已经跑完的训练作废。"
-    "下一次续训从 model_dir 或 output_dir 读到它，就能区分“已知剪枝状态”和"
-    "“这一轮又把参数弄死了”——后者比例会低于基线，守卫仍然拒绝。",
+    "把本次开训时的活参数数、总数、本次比例、比较基线 ratio_ref、历史最低比例 ratio_min 与"
+    "时间写进 output_dir/live_params.json（E08）。2026-10-24（P0-2）：ratio_ref 取"
+    " max(previous, 本次 ratio, 文件里已有的 ref)，**只升不降**——本次更高时抬高基线是更严格的；"
+    "本次更低但仍在 2% 容差内被放行时基线保持不动，容差因此是累积的。旧实现写 "
+    "ratio_min=min(previous, ratio)，让每一轮放行的下降成为下一轮的基线，这正是报告复现的"
+    "无限侵蚀。ratio_min 仅保留作趋势展示，不参与判定。写入失败只告警，不让训练成果作废。",
     ["E08"],
 )
 
 EXPL["retnet_hf/train.py::check_live_ratio"] = E(
     "E08 的判定核心，纯函数，四个边界都可直接测试：比例达标放行；显式 --allow_dead_params "
     "放行；有历史基线且比例不低于 baseline-tol 放行；其余拒绝，并在错误信息里同时给出"
-    "“新模型先修生长”和“剪枝检查点加开关”两条出路。旧实现只有一条 ratio<0.95 的硬拒绝，"
-    "把 docs/02 的 rescue 计划第一步就堵死（它的起点是 33% 活参数）。",
+    "“新模型先修生长”和“剪枝检查点加开关”两条出路。第 3 条的 baseline 必须是"
+    "不随本轮下降的 ratio_ref；拿历史最低当基线会让 2% 容差变成无限次放行（P0-2 残留）。"
+    "旧实现只有一条 ratio<0.95 的硬拒绝，把 docs/02 的 rescue 计划第一步就堵死"
+    "（它的起点是 33% 活参数）。",
     ["E08"],
 )
 
 EXPL["retnet_hf/train.py::classify_dead_grad_params"] = E(
-    "把“从没收到梯度”和“梯度恒为零”归为同一类死参数：seen_max 里没有这个键，"
+    "把“从没收到梯度”和“梯度恒为零”归为同一类**完全死掉**的参数：seen_max 里没有这个键，"
     "或记录的最大绝对值是 0，就判死。返回顺序与传入参数名顺序一致，"
-    "这样日志里先看到的是 embedding/前几层，便于定位。纯函数，测试直接喂字典。",
+    "这样日志里先看到的是 embedding/前几层，便于定位。纯函数，测试直接喂字典。"
+    "它只回答“整个参数有没有信号”；“哪些元素没有信号”由 dead_stats 按元素统计。",
     ["E07"],
 )
 
 EXPL["retnet_hf/train.py::GradCoverageCallback.__init__"] = E(
-    "给每个 requires_grad 的参数注册反向钩子，并记录每个参数的元素数（E07）。"
+    "给每个 requires_grad 的参数注册反向钩子，并记录每个参数的元素数与**零权重元素数**（E07）。"
     "不能给 requires_grad=False 的参数注册——PyTorch 会直接抛 RuntimeError；"
-    "这类参数本来就不会有梯度，保留在 _numel 里即可被判为死参数。"
+    "这类参数本来就不会有梯度，记成 0 个非零元素即可被判死。"
     "钩子必须在构造时注册，不能等到 on_step_end：HF 在 optimizer.step() 之后会 zero_grad，"
-    "回调触发时 p.grad 已经是 None。",
+    "回调触发时 p.grad 已经是 None。零权重元素是 E08 已统计的已知死质量，"
+    "单独记下来，供 on_step_end 从死梯度里扣除。",
     ["E07"],
 )
 
 EXPL["retnet_hf/train.py::GradCoverageCallback._make_hook"] = E(
-    "生成单个参数的钩子：反向时取该参数梯度绝对值的最大值，与历史值取 max 后记入 _seen。"
-    "钩子原样返回梯度，不改变任何数值；用 max 而不是最后一次，是为了覆盖梯度累积的多个微批"
-    "（只要有一个微批拿到非零梯度，这个参数就不是死的）。",
+    "生成单个参数的钩子：反向时统计该参数梯度里**非零元素的个数**，与历史值取 max 后"
+    "记入 _seen_nz。2026-10-24（P0-4）：旧实现记录 grad.abs().max()，只要有一个元素活着，"
+    "整个参数就算活，整行/整列被零掉也看不见；现在按元素计数。"
+    "钩子原样返回梯度，不改变任何数值；用 max 覆盖梯度累积的多个微批（取覆盖最大的那一批，"
+    "保守估计死元素）。embedding.weight 的梯度天然稀疏（只有 batch 里出现的 token 行），"
+    "对它按参数级判活，否则健康模型会被词表里没出现的行误伤。",
     ["E07"],
 )
 
 EXPL["retnet_hf/train.py::GradCoverageCallback._make_hook._hook"] = E(
-    "钩子本体。grad 为 None（未参与图）时直接返回；否则把 abs().max() 记进 _seen。"
-    "整个函数只读梯度、不修改梯度，因此对训练数值零影响；它的全部价值是把"
-    "“参数有没有信号”这件事从不可见变成可断言。",
+    "钩子本体。grad 为 None（未参与图）时直接返回；否则统计 (grad != 0).sum() 并更新"
+    "_seen_nz；稀疏参数只要任意元素非零就把整个参数记为活。整个函数只读梯度、"
+    "不修改梯度，因此对训练数值零影响；它的全部价值是把“参数有没有信号”这件事从"
+    "不可见变成可断言。",
     ["E07"],
 )
 
@@ -826,17 +873,28 @@ EXPL["retnet_hf/train.py::GradCoverageCallback._remove_hooks"] = E(
 )
 
 EXPL["retnet_hf/train.py::GradCoverageCallback.check_now"] = E(
-    "立即汇总并返回死参数列表，同时摘钩子、置 _done。单独暴露这个方法，"
+    "立即摘钩子、置 _done，并返回**完全没有梯度**的参数名列表。单独暴露这个方法，"
     "使测试可以构造模型 + 一次 backward 后直接断言分类结果，不必启动 Trainer；"
-    "on_step_end 只是它的调度外壳。",
+    "on_step_end 只是它的调度外壳。按元素的死元素统计在 dead_stats 里，由 on_step_end 调用。",
+    ["E07"],
+)
+
+EXPL["retnet_hf/train.py::GradCoverageCallback.dead_stats"] = E(
+    "按元素汇总死梯度：返回 (无法解释的死元素, 总元素, 无法解释占比, 死元素总数)。"
+    "每个参数的死元素 = numel - 该参数最多被覆盖的非零元素数；再减去它自己的零权重元素数，"
+    "得到“权重非零、却没有任何信号”的部分——零权重是 E08 的已知死质量，不该重复计数。"
+    "逐参数相减而不是全局相减，这样 67% 全零的模型不能用自己的零质量把另一个被冻住的"
+    "张量盖住。embedding 等稀疏参数在钩子层已按参数判活。",
     ["E07"],
 )
 
 EXPL["retnet_hf/train.py::GradCoverageCallback.on_step_end"] = E(
-    "在 global_step 达到 check_step（默认 1）时做一次梯度覆盖检查：打印死参数个数、"
-    "元素占比与前 12 个名字；占比超过 tol 就 raise SystemExit 停机。"
-    "E07 的原缺陷是注释声称“另加了一次梯度覆盖检查”而代码里没有；"
-    "现在这句话对应的是这个回调，删掉它 test_grad_coverage 会红。",
+    "在 global_step 达到 check_step（默认 1）时做一次梯度覆盖检查：打印死元素总数、"
+    "其中已知零权重质量、无法解释的个数/占比与前 12 个参数；**无法解释占比**超过 tol 就"
+    " raise SystemExit 停机。2026-10-24（P0-4）：旧实现只按参数判死，"
+    "一个张量只要有任一元素有梯度就算活；现在按元素统计，并扣掉零权重。"
+    "对真实的 v21 检查点，无法解释的死梯度是 24,768 个元素（0.0049%）：落在有效宽度之外的价值头对应的 msr.gamma 与 group_norm.weight 通道。会报告但不停机；"
+    "新冻住一个非零张量会叠加上去并触发。",
     ["E07"],
 )
 
@@ -894,11 +952,29 @@ EXPL["retnet_hf/modeling_retnet.py::ce_chunk_tokens"] = E(
     ["E22"],
 )
 
+EXPL["retnet_hf/data.py::_stage_open_key"] = E(
+    "一次打开的 stage 对象实际依赖的全部字段：name、data_dir、mode、weight、exclude、"
+    "require_eos。热更新用它判断“这个缓存对象还能不能复用”。旧实现按 (name, data_dir) 复用，"
+    "把这六个字段里的后四个全漏了，于是 open 之后改 weight/require_eos 等于没改（P2-2/P0-3）。"
+    "steps/gc/min_shards 只被回调读取、不进入对象状态，所以故意不在键里。",
+    ["E12", "E19"],
+)
+
+EXPL["retnet_hf/data.py::_legacy_manifest_sources"] = E(
+    "解析 prepare_pretrain_v2.py 写的 manifest.json：每个来源一个 key，value 里 runs 记录"
+    "tokens/docs/skip_docs，next_skip_docs 记录流内位置。这是旧产线唯一的可重建证明"
+    "（它不写 meta.json）。只接受完整形状——每个 value 都是带非空 runs 的 dict、每条 run"
+    "有正的 tokens 与整数 skip_docs——否则返回 None，不能因为文件名叫 manifest 就放行。",
+    ["E13"],
+)
+
 EXPL["retnet_hf/data.py::_proves_rebuildable"] = E(
-    "判断 meta.json 是否足以证明这份数据可重建（E13）：rebuild_cmd 或 source_ids 直接认；"
-    "旧产线只有 sources+text_fields 也认——字段名与通配符都在，足以按同一口径重跑。"
+    "判断一份 meta.json / manifest.json 是否足以证明数据可重建（E13）：rebuild_cmd 或 "
+    "source_ids 直接认；旧产线只有 sources+text_fields 也认——字段名与通配符都在，"
+    "足以按同一口径重跑；2026-10-24 起再认 prepare_pretrain_v2 的 manifest.json，"
+    "并可选地核对待删分片是否都对得上 manifest 里的来源前缀（shard_names）。"
     "旧实现只认前两个键，而当时的产线一个都不写，于是 GC 永远拒绝删除、"
-    "plan 里 6 个 gc:true 的阶段释放 0 字节。",
+    "plan 里 6 个 gc:true 的阶段释放 0 字节；真实 pretrain_v2 更是只有 manifest.json。",
     ["E13"],
 )
 
@@ -1026,3 +1102,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

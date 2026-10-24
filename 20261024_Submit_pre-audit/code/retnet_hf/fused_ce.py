@@ -10,6 +10,11 @@ batch 2 下 328 MB；再叠上调用点显式 ``.float()`` 的那一份，batch 
 
 本实现：前向按块算 logits 得到逐 token 的 CE，只保存 ``lse``（``[N]``）；
 反向按块重算 logits 再求 ``softmax - onehot``，从而完全不需要 ``[N, V]`` 常驻。
+
+NOTE(2026-10-24): 旧的 ``p.scatter_(1, target, -1.0)`` 是**覆盖**，不是减去 1：
+目标位置的梯度被写成 ``-1``，而正确答案是 ``p_y - 1``，两者相差 ``+p_y``。
+损失前向不受影响（它用 ``lse - z_y``），所以这个 bug 只能从梯度侧发现；
+``tests/test_fused_ce.py`` 用 ``F.cross_entropy`` 的同口径梯度做逐元素比对。
 代价是反向多一遍 LM head 的 GEMM（batch 1 下约 2.5 ms/微步），可忽略。
 
 权重码 ``w`` 的语义与 ``modeling_retnet.py`` 原有的损失完全一致：
@@ -61,7 +66,11 @@ def _fused_backward(h, weight, target, w, grad_out, wsum):
         hc = h[s:e].float()
         lg = hc @ wf_t                                        # [c, V]
         p = torch.softmax(lg, dim=-1)
-        p.scatter_(1, target[s:e].unsqueeze(1), -1.0)         # p - onehot
+        # ``p - onehot``：目标位置必须 **减 1**，不能覆盖成 -1。
+        # 行内索引互不重复，in-place 读改写是安全的；这里在自定义 Function 的
+        # backward 里，p 本身不参与自动求导，``-= 1`` 不会破坏计算图。
+        rows = torch.arange(e - s, device=p.device)
+        p[rows, target[s:e]] -= 1.0
         p.mul_(w[s:e].unsqueeze(1) * scale)                   # 权重码 + 上游梯度
         grad_h[s:e] = (p @ wf).to(h.dtype)
         grad_w += (p.t() @ hc).to(weight.dtype)

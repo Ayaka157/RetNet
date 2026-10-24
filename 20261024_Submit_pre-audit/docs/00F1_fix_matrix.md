@@ -160,7 +160,7 @@ see [10][11]
 
 **Status**: Fixed
 
-`retnet_hf/modeling_retnet.py` L319–L324
+`retnet_hf/modeling_retnet.py` L337–L342
 
 ```python
     def __init__(self, old_dim: int, new_dim: int, eps: float = 1e-5,
@@ -183,7 +183,7 @@ see [08][13]
 
 **Status**: Fixed
 
-`retnet_hf/train.py` L592–L598
+`retnet_hf/train.py` L722–L728
 
 ```python
     ap.add_argument("--no_decay_1d", action="store_true", default=DEFAULT_NO_DECAY_1D,
@@ -207,40 +207,45 @@ see [03]
 
 **Status**: Fixed
 
-`retnet_hf/train.py` L348–L375
+`retnet_hf/train.py` L466–L498
 
 ```python
     def on_step_end(self, args, state, control, **kw):
         if self._done or int(getattr(state, "global_step", 0)) < self.check_step:
             return control
-        dead = self.check_now()
-        total = max(1, sum(self._numel.values()))
-        dead_numel = sum(self._numel[n] for n in dead)
-        frac = dead_numel / total
+        step = int(getattr(state, "global_step", 0))
+        self.check_now()
+        unexplained, total, frac, dead_total = self.dead_stats()
         if not getattr(state, "is_world_process_zero", True):
             return control
-        step = int(getattr(state, "global_step", 0))
-        if dead:
-            print(f"[grad] step {step}：{len(dead)}/{len(self._numel)} 个参数"
-                  f"（{dead_numel:,}/{total:,} 元素 = {frac * 100:.2f}%）"
-                  f"没有任何非零梯度：", flush=True)
-            for name in dead[:12]:
-                print(f"[grad]    {name}", flush=True)
-            if len(dead) > 12:
-                print(f"[grad]    ... 还有 {len(dead) - 12} 个", flush=True)
+        known = dead_total - unexplained
+        if dead_total:
+            print(f"[grad] step {step}：{dead_total:,}/{total:,} 个元素没有非零梯度"
+                  f"（{dead_total / total * 100:.2f}%）；其中 {known:,} 个是权重本身为 0 "
+                  f"的已知死质量（E08 已统计），无法解释的 {unexplained:,} 个 = "
+                  f"{frac * 100:.2f}%：", flush=True)
+            detail = sorted(((self._numel[n] - self._seen_nz.get(n, 0), n)
+                             for n in self._numel
+                             if self._numel[n] > self._seen_nz.get(n, 0)),
+                            reverse=True)
+            for dead, name in detail[:12]:
+                print(f"[grad]    {name}  dead_elements={dead:,}", flush=True)
+            if len(detail) > 12:
+                print(f"[grad]    ... 还有 {len(detail) - 12} 个", flush=True)
         else:
             print(f"[grad] step {step}：{len(self._numel)} 个参数全部拿到非零梯度",
                   flush=True)
         if frac > self.tol:
             raise SystemExit(
-                f"[grad] 死参数占比 {frac * 100:.2f}% 超过阈值 {self.tol * 100:.2f}%："
-                f"模型里有参数从第 1 步起就没有信号，训练多少步都不会变"
-                f"（docs/00 E07/E08）。先修生长/初始化；确认是有意冻结再提高 "
-                f"--dead_grad_tol。")
+                f"[grad] 无法解释的死梯度元素占比 {frac * 100:.2f}% 超过阈值 "
+                f"{self.tol * 100:.2f}%：这些元素所在的权重并非精确 0，却从第 1 步起"
+                f"就没有信号，训练多少步都不会变（docs/00 E07）。零权重本身是 E08 "
+                f"的已知死质量，不计入这个比例；先修生长/初始化接线，确认是有意冻结"
+                f"再提高 --dead_grad_tol。")
         return control
 ```
 
-`retnet_hf/train.py` L290–L292
+`retnet_hf/train.py` L348–L350
 
 ```python
 def classify_dead_grad_params(names, seen_max: dict) -> list[str]:
@@ -248,16 +253,16 @@ def classify_dead_grad_params(names, seen_max: dict) -> list[str]:
     return [n for n in names if not seen_max.get(n)]
 ```
 
-`retnet_hf/train.py` L777–L778
+`retnet_hf/train.py` L910–L911
 
 ```python
     trainer.add_callback(GradCoverageCallback(
         trainer.model, tol=float(args.dead_grad_tol)))
 ```
 
-An old comment said that 'in growth, a tensor with gamma=0 still takes part in the forward pass, so the gradient exists and is merely zero', and on that basis DDP's find_unused_parameters was switched off, with the conclusion that 'this model really has no unused parameters'. That reasoning is factually correct - an all-zero gradient is indeed not None - but it papered over the bug: it confirmed that a gradient exists without asking whether the gradient is identically 0. The previous round's 'fix' only rewrote the narrative and added the sentence 'plus an extra gradient coverage check', while no such thing existed in the code; docs/01 itself says 'not yet implemented'. The same failure mode escalated one level: from 'using a comment to rationalize a missing check' to 'using a comment to claim a check that does not exist'. What is being added now is a real check: GradCoverageCallback registers a backward hook on every requires_grad parameter at construction time and records the maximum of grad.abs().max() (reading p.grad in on_step_end is not an option, because HF calls zero_grad after optimizer.step()); at the end of step 1 it aggregates the parameters that 'have no gradient or an identically zero gradient', prints the count, the element share and the first 12 names, and raises SystemExit when that share exceeds --dead_grad_tol (default 2%). Using hooks instead of reading grad afterwards is the key detail of this fix: the latter always reads None inside a real Trainer, so the check would look like it passed while in fact checking nothing. tests/test_grad_coverage.py proves three things: a healthy model has zero dead parameters; switching requires_grad off for blocks.1.msr.q_proj.weight makes it be judged dead; with a threshold of 0, on_step_end raises SystemExit. The third case is one more implementation of 'a guard must be provably able to fail'.
+The old implementation had only a comment. The new `GradCoverageCallback` registers a backward hook on every `requires_grad` parameter at construction time and counts, **per element**, how many elements receive a non-zero gradient (it cannot wait for `on_step_end` and read `p.grad`: HF has already called zero_grad). At the end of step 1 it reports the dead-element total, subtracts each parameter's own known zero-weight mass (that mass is E08's job), and raises `SystemExit` when the remaining 'unexplained' share exceeds `--dead_grad_tol` (default 2%). The per-element count is the 2026-10-24 correction: the previous version recorded only `grad.abs().max()` per tensor, so a tensor with zeroed rows/columns counted as alive as soon as one element had a gradient; the verification report's probe on a pruned grown model saw only 0.14% dead, all of it `gamma_new`/`beta_new`. The per-parameter subtraction is what lets a 67%-zero checkpoint proceed while still refusing a freshly frozen non-zero tensor; `embedding.weight` is judged at parameter level because its gradient is sparse by construction (only rows for tokens present in the batch). `tests/test_grad_coverage.py` proves it goes red by freezing one parameter and by zeroing half of a non-zero tensor's gradient rows; a third case proves known zero-weight mass alone does not stop training, and a fourth proves it cannot hide another frozen tensor.
 
-Verification: the four cases in `tests/test_grad_coverage.py` - a healthy model has zero dead parameters; switching requires_grad off for `blocks.1.msr.q_proj.weight` makes it be judged dead; with a threshold of 0, `on_step_end` raises SystemExit; the hooks are removed after the check. `on_step_end` is a callback that is really registered with the Trainer, so deleting `trainer.add_callback(GradCoverageCallback(...))` or deleting the callback class turns this test set red. The old state was: the comment claimed 'plus an extra gradient coverage check', while `grep grad.abs` only found a hit in `scripts/grow_500m.py` (that is the growth script's 5-step probe, not a training-time check).
+How it is verified: `tests/test_grad_coverage.py` covers a healthy model (zero dead elements), a frozen `blocks.1.msr.q_proj.weight` (detected, and `on_step_end` raises at tol=0), the hook-removal path, the configured `check_step`, a partially zeroed gradient on a non-zero tensor (detected by element), a zero-weight/zero-gradient parameter (known dead, accepted even at tol=0), and a zero-mass parameter together with another frozen tensor (still refused). The old version could pass a loss-equivalence check while silently ignoring every zeroed row/column.
 
 ---
 
@@ -275,7 +280,7 @@ def live_param_ratio(model):
     return live, total, (live / max(1, total))
 ```
 
-`retnet_hf/train.py` L249–L283
+`retnet_hf/train.py` L302–L341
 
 ```python
 def check_live_ratio(ratio: float, threshold: float = DEFAULT_MIN_LIVE_RATIO,
@@ -297,6 +302,10 @@ def check_live_ratio(ratio: float, threshold: float = DEFAULT_MIN_LIVE_RATIO,
     3. 有历史基线且 ``ratio >= baseline - tol`` -> 通过（续训自己导出的检查点，
        比例本来就不该是 100%；只要没有变得更死就行）；
     4. 其余 -> 拒绝，并给出两条出路。
+
+    第 3 条的 ``baseline`` 必须是**不随本轮下降**的参考值（``ratio_ref``）。
+    如果拿“历史最低”当基线，每一轮放行的 1.9% 侵蚀都会把基线再压低，
+    2% 容差就变成无限次放行；这条正是 P0-2 的残留缺陷。
     """
     if ratio >= threshold:
         return True, f"活参数比例 {ratio * 100:.2f}% >= 阈值 {threshold * 100:.0f}%"
@@ -312,20 +321,26 @@ def check_live_ratio(ratio: float, threshold: float = DEFAULT_MIN_LIVE_RATIO,
         f"活参数比例 {ratio * 100:.2f}% < 阈值 {threshold * 100:.0f}%。\n"
         f"  如果这是**新模型**：说明生长/初始化坏了（docs/00 E01–E08），先修再训。\n"
         f"  如果这是**有意剪枝/生长过的检查点**：加 --allow_dead_params 显式放行，\n"
-        f"  或先跑一次带该开关的训练，把 {LIVE_PARAMS_FILE} 写进输出目录当基线。")
+        f"  或先跑一次带该开关的训练，把 {LIVE_PARAMS_FILE} 的 ratio_ref 写进输出目录当基线\n"
+        f"  （已有基线时，本轮更低不会自动把基线下调）。")
 ```
 
-`retnet_hf/train.py` L205–L226
+`retnet_hf/train.py` L220–L247
 
 ```python
 def read_live_baseline(*dirs) -> float | None:
-    """读取某个历史 run 记录下来的活参数比例；没有记录就返回 None。
+    """读取历史 run 记录的比较基线；没有记录就返回 None。
 
-    优先读 ``ratio_min``（历史最低），而不是最近一次的 ``ratio``：否则每轮
-    悄悄掉 1%（低于 2% 容差）都会被接受，然后把基线重设到更低的位置，
-    连续几十轮就等于没有守卫。
+    2026-10-24（P0-2）：旧实现优先读 ``ratio_min``，而 ``ratio_min`` 是
+    “历史最低值”，于是每一轮被放行的 1.9% 侵蚀都会把它再压低 1.9% ——
+    12 轮之后 0.330 一路降到 0.102，守卫全程放行。现在比较基线是独立的
+    ``ratio_ref``：它只升不降（见 ``write_live_baseline``），``ratio_min``
+    仅保留作趋势展示。旧文件没有 ``ratio_ref``，退回读最后一次实测的
+    ``ratio``（最多再放行一次 2% 的下降，下一次写入就把 ref 固定住）；
+    不再读 ``ratio_min``。
     """
     import json
+    best = None
     for d in dirs:
         if d is None:
             continue
@@ -334,17 +349,18 @@ def read_live_baseline(*dirs) -> float | None:
             continue
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-            ratio = float(data.get("ratio_min", data["ratio"]))
+            key = "ratio_ref" if "ratio_ref" in data else "ratio"
+            ratio = float(data[key])
         except Exception:                                   # noqa: BLE001
             continue
         if 0.0 < ratio <= 1.0:
-            return ratio
-    return None
+            best = ratio if best is None else max(best, ratio)
+    return best
 ```
 
-The old code printed only sum(p.numel()), and numel() ignores values entirely: even when 67% of the values are exactly 0, it still printed 504.18M. The fix is split into two layers: live_param_ratio returns (non-zero element count, total element count, ratio); _preflight calls it immediately after the model is loaded and hands the 'let it through or not' decision to the pure function check_live_ratio. Why a separate decision function: the previous version had a single rule 'ratio < 95% means SystemExit', which conflated two different things - a newly initialized model that is broken (must be rejected) and continued training from a checkpoint that was deliberately pruned or grown (33% live parameters is a known state). The starting point of the rescue plan in docs/02 is exactly retnet_500m_v21_export at 33% live parameters, and the old guard aborted the plan at its very first step. The current rules: pass when the threshold is met; pass with an explicit --allow_dead_params; pass automatically when a historical baseline (live_params.json) exists and the ratio is not below baseline-2%; otherwise reject and print both ways out at the same time. The baseline is written by write_live_baseline into the output directory after every successful training start, so 'continue training from a checkpoint you exported yourself' does not need a manual switch every time, while 'this round killed the parameters again' is still caught by the baseline comparison. The gamma check now walks both named_parameters and named_buffers: with use_gla=False gamma is a buffer, and the old implementation only checked parameters, so on such models that check was dead. tests/test_live_params.py requires the zero-parameter counting to be element-exact; tests/test_preflight_live.py covers the four boundaries of the pure function, baseline read and write, tolerance of a corrupt file, and the two real paths '33% live parameters + switch lets training start / without the switch it is rejected'.
+The old code printed only `sum(p.numel())`, and `numel()` ignores values: even when 67% of the values are exactly 0 it still printed 504.18M. The fix is split into two layers: `live_param_ratio` returns (non-zero element count, total element count, ratio); `_preflight` calls it immediately after the model is loaded and delegates the 'let it through or not' decision to the pure function `check_live_ratio`. Why a separate decision function: the previous version had a single rule 'ratio < 95% means SystemExit', which conflated two different things - a newly initialised model that is broken (must be rejected) and continued training from a checkpoint that was deliberately pruned or grown (33% live parameters is a known state). The starting point of the rescue plan in docs/02 is exactly `retnet_500m_v21_export` at 33% live parameters, and the old guard aborted the plan at its very first step. The current rules: pass when the threshold is met; pass with an explicit `--allow_dead_params`; pass automatically when a recorded baseline exists and the ratio is not below `baseline-2%`; otherwise reject and print both ways out. Since 2026-10-24 (P0-2) the comparison baseline is `ratio_ref`, which is **monotone non-decreasing**: a run admitted inside the 2% tolerance does not lower the next run's reference, so the tolerance is cumulative. The old file stored `ratio_min = min(previous, ratio)`, and the verification report's 12-run simulation ratcheted 0.330 -> 0.311 -> ... -> 0.102 while `check_live_ratio` kept returning True. `ratio_min` is now retained for trend display only, and the `output_dir` baseline is trusted only under `--resume`, so a stale file cannot exempt a broken fresh model. The gamma check now walks both `named_parameters` and `named_buffers` (with `use_gla=False` gamma is a buffer), and it also rejects gamma > 1: a decay above one makes `D_nm` grow with distance and the closed-form scan overflow (math-audit F6).
 
-Verification: the three cases in `tests/test_live_params.py` - a new model has a ratio >99%, zeroing a whole block lowers the ratio, and zeroing half of a known tensor reduces the live count by exactly the corresponding number of elements. `tests/test_preflight_live.py` additionally covers the decision boundaries and the real paths: a ratio of 0.33 is rejected without the switch, accepted with --allow_dead_params, accepted when it matches the baseline, and rejected when it is deader than the baseline; with use_gla=False (gamma is a buffer), gamma<=0 is still rejected. The old code printed only sum(p.numel()) and still printed 504,179,896 when 67% were zero.
+How it is verified: `tests/test_live_params.py` requires the zero-parameter counting to be element-exact; `tests/test_preflight_live.py` covers the pure function's boundaries, the 12-run erosion sequence (first 1.9% accepted, second refused, baseline still 0.330), the resume-only `output_dir` rule, legacy-file fallback, corrupt-file tolerance, the two real paths ('33% + switch can start / without it is refused'), and the gamma `<=0`/`>1` boundaries. The old behavior was 504,179,896 printed with 67% of it exactly zero, and a guard that could never refuse a slow erosion.
 
 ---
 
@@ -447,28 +463,38 @@ see [16]
 
 **Status**: Fixed
 
-`retnet_hf/data.py` L124–L149
+`retnet_hf/data.py` L127–L162
 
 ```python
     def _check_boundaries(self, sample: int = 2_000_000) -> None:
-        """抽查前 sample 个 token 里是否出现 eos；没有就拒绝。
+        """抽查约 sample 个 token 里是否出现 eos；没有就拒绝。
 
         eos id=2 由 tokenizer 固定（pad=0 / bos=1 / eos=2），见
         `scripts/prepare_pretrain_v2.py` 的构造与 `bpe_tokenizer.json`。
         不逐片全扫，是因为一片 2.5e8 token；抽查 2M 足够发现"整包没边界"。
+
+        2026-10-24（数学审计 F13）：旧实现每片只取**开头** sample/片数 个 token。
+        如果某个分片的 eos 只出现在后段，它会被误判成无边界而拒绝整段。
+        现在每片取 ``_BOUNDARY_WINDOWS`` 个等距的**连续小窗口**，把抽查摊到
+        整片；总读取量仍约为 sample，且是连续段而不是跨页 stride。
         """
         if not self.shards:
             return
         per = max(1, sample // len(self.shards))
+        width = max(1, per // self._BOUNDARY_WINDOWS)
         seen = 0
         for _p, arr, _n in self.shards:
-            take = min(int(arr.shape[0]), per)
-            if take <= 0:
+            n = int(arr.shape[0])
+            if n <= 0:
                 continue
-            seg = np.asarray(arr[:take])
-            seen += take
-            if int((seg == 2).sum()) > 0:
-                return
+            span = max(0, n - width)
+            starts = sorted({span * k // max(1, self._BOUNDARY_WINDOWS - 1)
+                             for k in range(self._BOUNDARY_WINDOWS)})
+            for off in starts:
+                seg = np.asarray(arr[off:off + width])
+                seen += int(seg.shape[0])
+                if int((seg == 2).sum()) > 0:
+                    return
             if seen >= sample:
                 break
         raise ValueError(
@@ -493,7 +519,7 @@ see [16]
                 bool(self.require_eos))
 ```
 
-`retnet_hf/train.py` L437–L451
+`retnet_hf/train.py` L560–L574
 
 ```python
 def plan_stage_specs(plan_obj) -> list[dict]:
@@ -513,9 +539,9 @@ def plan_stage_specs(plan_obj) -> list[dict]:
             for s in plan_obj.stages]
 ```
 
-The flat stream is sliced at a fixed width, with cut points determined by line numbers and unrelated to document boundaries; if no eos was added during tokenization, the model sees 'the last line of one document plus the start of the next'. The old `_FlatStage` was completely silent about this. The first-round fix spot-checked the first 2M tokens when opening the stage, raised `ValueError` when no eos was present, and offered two ways out: rebuild with a script that passes `--add-eos`, or write `require_eos: false` explicitly for that stage in the plan. But the second way out did not actually exist: `plan.Stage` had no `require_eos` field, `parse_plan` dropped it, and `train.py` did not pass it when constructing the stage dict, so the key that the error message told operators to write never took effect - the guard raised an error, the operator did what it said, and the same error came back. `require_eos` is now an official field of `Stage`; `parse_plan` parses it, `plan_stage_specs` carries it into `StagePackedDataset`, and hot reload (`Stage.signature` includes it) does not lose it either. The default `require_eos=True` is deliberate: a stale pack that forgot to add eos must be exposed immediately when it is used, rather than halfway through training when it becomes apparent that the model cannot learn long-range dependencies. Validation exercises the whole chain instead of constructing `_FlatStage` directly: `tests/test_plan_eos.py` starts from plan JSON, goes through `parse_plan` and `plan_stage_specs` to `stage_ready`, and proves that `require_eos: false` genuinely opens the stage, that a missing key is still refused, and that hot reload does not drop the key.
+The flat stream is sliced at a fixed width, with cut points determined by line numbers and unrelated to document boundaries; if no eos was added during tokenisation, the model sees 'the last line of one document plus the start of the next'. The old `_FlatStage` was completely silent about this. The first-round fix spot-checked the stream when opening the stage, raised `ValueError` when no eos was present, and offered two ways out: rebuild with a script that passes `--add-eos`, or write `require_eos: false` explicitly for that stage in the plan. But the second way out did not actually exist: `plan.Stage` had no `require_eos` field, `parse_plan` dropped it, and `train.py` did not pass it when constructing the stage dict, so the key that the error message told operators to write never took effect. `require_eos` is now an official field of `Stage`; `parse_plan` parses it, `plan_stage_specs` carries it into `StagePackedDataset`, and the hot-update signature includes it. 2026-10-24 (P0-3/P2-2): the earlier fix only covered an **unopened** stage - the verification report's probe flipped an already-open stage and its `_FlatStage` stayed `require_eos=False` while `stage_ready` kept returning True, because `update_stages` reused cached objects by `(name, data_dir)` only. The dataset now compares the full open-time key (mode, weight, exclude, require_eos) and reopens the active stage immediately; the update is transactional, so an invalid edit (for example `require_eos: true` on a boundary-free stream) raises and commits nothing, and the plan callback rejects that edit while continuing with the previous stage. The default `require_eos=True` is deliberate: a stale pack that forgot to add eos must be exposed immediately when it is used.
 
-How it is verified: `tests/test_plan_eos.py` starts from plan JSON and walks the full chain - `require_eos` defaults to True, writing false makes `StagePackedDataset.stage_ready(0)` genuinely ready, omitting it is still refused and the key name in the error message is exactly `require_eos: false`, and hot reload does not lose the key; `tests/test_eos_present.py` separately tests the three states of `_FlatStage` itself. In the old implementation `Stage` had no such field and `parse_plan` dropped it outright, so no test could reach this chain.
+How it is verified: `tests/test_plan_eos.py` starts from plan JSON, goes through `parse_plan` and `plan_stage_specs` to `stage_ready`, and now also opens the stage first: changing `weight` on an open stage changes the actual `wcodes`, changing `exclude` changes the row set, and flipping `require_eos` on an open boundary-free stage raises without corrupting the cached stage. An unchanged spec still reuses the same object (no needless re-mmap), a missing key is still refused with the exact key name, and `tests/test_eos_present.py` separately tests the three states of `_FlatStage` plus a shard whose only eos is in its tail (math-audit F13). In the old implementation no test could reach this chain, and the hot-reload claim was false for the active stage.
 
 see [16]
 
@@ -525,7 +551,7 @@ see [16]
 
 **Status**: Fixed
 
-`retnet_hf/data.py` L370–L432
+`retnet_hf/data.py` L484–L551
 
 ```python
     def gc_stage(self, i: int) -> int:
@@ -535,7 +561,8 @@ see [16]
         1. 只删本阶段自己登记的文件，不 rm -rf 整个目录；
         2. 该目录若被别的阶段引用，跳过；
         3. 该目录若是验证集目录（``protect()`` 登记过），跳过；
-        4. 目录里必须有 ``meta.json`` 证明“可重建”（E13）。
+        4. 目录里必须有 ``meta.json``（新产线）或 ``manifest.json``（旧产线）
+           证明“可重建”（E13）。
         """
         if not (0 <= i < len(self._specs)):
             return 0
@@ -553,28 +580,32 @@ see [16]
         st = self._cache.get(i)
         if st is None or not hasattr(st, "files"):
             return 0
+        targets = st.files()
         # 2026-10-20（docs/00 E13）：删除前必须证明"可重建"。
         # 上一轮只查了"是否与别的阶段同目录""是否验证集"，然后就删了，
         # 结果 hf_pack_* 与 pretrain_v2 的分片全部不可复核。
-        # 现在要求目录里有一份 meta.json，并且写明 source_ids 或 rebuild_cmd；
-        # 缺一个就拒绝删除——宁可少删，不可删错。
-        meta = d / "meta.json"
-        if not meta.exists():
-            print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：缺少 {meta}，"
+        # 2026-10-24（P0-6 残留）：真实 pretrain_v2 没有 meta.json，旧产线只写
+        # manifest.json，所以两种证明文件都认；manifest 还要逐分片核对来源前缀。
+        proof = None
+        for cand in (d / "meta.json", d / "manifest.json"):
+            if not cand.exists():
+                continue
+            try:
+                obj = json.loads(cand.read_text(encoding="utf-8"))
+            except Exception as exc:                            # noqa: BLE001
+                print(f"[gc] {cand} 读不了（{exc}），继续试下一种证明", flush=True)
+                continue
+            shard_names = ([p.name for p in targets]
+                           if cand.name == "manifest.json" else None)
+            if _proves_rebuildable(obj, shard_names):
+                proof = cand
+                break
+        if proof is None:
+            print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：{d} 里没有可用的可重建"
+                  f"证明（meta.json 的 rebuild_cmd/source_ids/sources+text_fields，"
+                  f"或 prepare_pretrain_v2 的 manifest.json + 分片来源前缀），"
                   f"无法证明这份数据可重建", flush=True)
             return 0
-        try:
-            m = json.loads(meta.read_text(encoding="utf-8"))
-        except Exception as exc:                                # noqa: BLE001
-            print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：{meta} 读不了（{exc}）",
-                  flush=True)
-            return 0
-        if not _proves_rebuildable(m):
-            print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：{meta} 里没有 "
-                  f"rebuild_cmd / source_ids，也没有 sources+text_fields；"
-                  f"无法证明这份数据可重建", flush=True)
-            return 0
-        targets = st.files()
         if hasattr(st, "close"):
             st.close()                 # 先松 mmap 句柄，否则 Windows 删不掉
         freed = 0
@@ -589,24 +620,41 @@ see [16]
                 print(f"[gc] 删除 {p} 失败: {exc}", flush=True)
         self._cache.pop(i, None)
         print(f"[gc] 阶段 {i}「{sp['name']}」已回收 {freed / 1e9:.2f} GB 磁盘"
-              f"（{d}）", flush=True)
+              f"（{d}，证明 {proof.name}）", flush=True)
         return freed
 ```
 
-`retnet_hf/data.py` L238–L248
+`retnet_hf/data.py` L284–L311
 
 ```python
-def _proves_rebuildable(meta: dict) -> bool:
-    """``meta.json`` 是否足以证明这份数据可重建（E13）。
+def _proves_rebuildable(meta: dict, shard_names=None) -> bool:
+    """``meta.json`` / ``manifest.json`` 是否足以证明这份数据可重建（E13）。
 
     新产线写 ``rebuild_cmd``（完整 argv）与 ``source_ids``；旧产线只写了
     ``sources`` + ``text_fields``（字段名与通配符都在，足以按同一口径重跑），
     这种也要认——否则所有已经产出的包都会被判“不可重建”，GC 永远删不掉，
     plan 依赖的磁盘回收一点都不会发生。
+
+    2026-10-24（P0-6 残留）：真实 ``data_cache/pretrain_v2`` 里**没有
+    meta.json**，它是 ``prepare_pretrain_v2.py`` 产的，只写 ``manifest.json``。
+    旧检查只看 meta.json，于是 plan_ddp2 那个 ``gc:true`` 的 flat 阶段仍然
+    释放 0 字节。现在第三种证明认这个 manifest，并且要求**要删的每个分片都能
+    对上 manifest 里的一个来源前缀**（``<source>_00000.npy``）：证明这些文件
+    确实是这套 manifest 的产物，而不是同目录里混进来的无主数据。
     """
     if meta.get("rebuild_cmd") or meta.get("source_ids"):
         return True
-    return bool(meta.get("sources")) and bool(meta.get("text_fields"))
+    if meta.get("sources") and meta.get("text_fields"):
+        return True
+    sources = _legacy_manifest_sources(meta)
+    if sources is None:
+        return False
+    if shard_names is not None:
+        for name in shard_names:
+            base = Path(str(name)).name
+            if not any(base.startswith(src + "_") for src in sources):
+                return False
+    return True
 ```
 
 `scripts/build_flat_corpus.py` L341–L343
@@ -617,9 +665,9 @@ def _proves_rebuildable(meta: dict) -> bool:
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
 ```
 
-The old implementation checked only two things: delete only files registered by the current stage, and skip a directory when another stage references it. It was missing the most important rule - whether this data can be rebuilt from its source. That is exactly where the previous round wiped `hf_pack_*` and the `pretrain_v2` shards: the tokenizer script did rmtree on the raw parquet after success, then gc deleted the shards, so the source and the artifact disappeared together. The first-round fix required `meta.json` to carry `source_ids` or `rebuild_cmd`, refusing deletion when either was missing. The problem was that the production pipeline never wrote those two keys: the meta from `build_flat_corpus` had only sources/text_fields, and the only test case that passed hand-wrote a meta containing `rebuild_cmd` - the test fixture was not a production artifact. The result went from 'deleting the wrong thing' to 'never deleting anything': all 6 stages with gc:true printed a refusal on every run of the plan and freed 0 bytes, so the disk-reclamation premise of the plan collapsed completely. Both sides are now changed: production writes argv and `rebuild_cmd` into meta, and `source_ids` is generated from the input globs (needed by the declaration layer in E14); on the GC side, the rebuildability proof accepts three forms - `rebuild_cmd`, `source_ids`, and the legacy production `sources`+`text_fields`. In addition, 'skip the validation set directory' now has a real implementation (`protect()` plus normalized paths), because the old docstring stated it as a safety constraint while the function body did not contain it. Validation was switched to a real production closed loop: `tests/test_producer_gc.py` trains a small tokenizer on the spot, runs `build_flat_corpus` to produce shards and meta, then calls `gc_stage` with that meta and asserts that freed>0 and that the shards are deleted; it also tests that legacy meta (only `sources`+`text_fields`) is still deletable, that missing proof is still refused, and that a protected directory is refused.
+The old implementation checked only two things: delete only files registered by the current stage, and skip a directory when another stage references it. It was missing the most important rule - whether this data can be rebuilt from its source. That is exactly where the previous round wiped `hf_pack_*` and the `pretrain_v2` shards: the tokenizer script did rmtree on the raw parquet after success, then gc deleted the shards, so the source and the artifact disappeared together. The first-round fix required `meta.json` to carry `source_ids` or `rebuild_cmd`, refusing deletion when either was missing. The problem was that the production pipeline never wrote those two keys: the meta from `build_flat_corpus` had only sources/text_fields, and the only test case that passed hand-wrote a meta containing `rebuild_cmd` - the test fixture was not a production artifact. The result went from 'deleting the wrong thing' to 'never deleting anything'. The production side now writes argv and `rebuild_cmd` into meta, and `source_ids` is generated from the input globs (needed by the declaration layer in E14); on the GC side the proof accepts `rebuild_cmd`, `source_ids`, the legacy production `sources`+`text_fields`, and - since 2026-10-24 (P0-6 residual) - the `manifest.json` written by `prepare_pretrain_v2.py`. That last one matters because the real `data_cache/pretrain_v2` has no `meta.json` at all, so the historical `plan_ddp2` stage with `gc:true` still freed 0 bytes. The manifest proof also requires every shard being deleted to match a declared source prefix (`<source>_00000.npy`), so an unregistered file in the same directory blocks the deletion instead of being swept away. In addition, 'skip the validation set directory' now has a real implementation (`protect()` plus normalized paths).
 
-How it is verified: `tests/test_producer_gc.py` runs the real production pipeline - training a small tokenizer on the spot, executing `build_flat_corpus`, reading the meta it wrote, and calling `gc_stage`, then asserting that freed>0 and that the shards are deleted; it separately checks that legacy meta (only `sources`+`text_fields`) is still deletable, that no proof at all is still refused, and that a protected directory is refused. The old test (`test_plan_gc` 4b) hand-wrote a meta that real production never generates, so the 'rebuildable' property never held on real data.
+How it is verified: `tests/test_producer_gc.py` runs the real production pipeline (train a small tokenizer on the spot, execute `build_flat_corpus`, read its meta, call `gc_stage`, assert freed>0 and the shards are gone); it separately covers legacy meta, the `prepare_pretrain_v2` manifest layout (including preserving the `*_val.npy` file and the manifest itself), refusal when a shard is not covered by the manifest, malformed manifests, no proof at all, and a protected directory. A manual probe on a copy of three real `pretrain_v2` shards plus the real manifest freed 0.30 GB and left only `manifest.json`.
 
 ---
 
@@ -627,7 +675,7 @@ How it is verified: `tests/test_producer_gc.py` runs the real production pipelin
 
 **Status**: Fixed
 
-`retnet_hf/train.py` L454–L472
+`retnet_hf/train.py` L577–L595
 
 ```python
 def assert_val_disjoint(val_path, train_dirs, seq_len: int = 2048) -> None:
@@ -752,7 +800,7 @@ Verification: `tests/test_val_disjoint.py` triggers rejection one by one with ge
 
 **Status**: Fixed
 
-`retnet_hf/train.py` L718–L724
+`retnet_hf/train.py` L851–L857
 
 ```python
         # 2026-10-20（docs/00 E15）：关闭“按 eval_loss 选最佳”。
@@ -774,7 +822,7 @@ How it is verified: `tests/test_train_config_guards.py::test_best_model_selectio
 
 **Status**: Fixed
 
-`retnet_hf/modeling_retnet.py` L191–L202
+`retnet_hf/modeling_retnet.py` L198–L209
 
 ```python
     def _decay_mask(self, length, device, dtype):
@@ -791,16 +839,27 @@ How it is verified: `tests/test_train_config_guards.py::test_best_model_selectio
         return mask.to(dtype=dtype)
 ```
 
-`retnet_hf/modeling_retnet.py` L204–L210
+`retnet_hf/modeling_retnet.py` L211–L228
 
 ```python
-    def _parallel_retention(self, q, k, v):
+    def _parallel_retention(self, q, k, v, state=None):
         bsz, _, tgt_len, _ = q.shape
         mask = self._decay_mask(tgt_len, q.device, q.dtype)
         scores = torch.matmul(q, k.transpose(-1, -2)) * mask
         # 2026-10-20: 删除了原来的 `scores / scores.detach().abs().sum(...)`。
         # 同一理由：这是 parallel 独有的第二次归一化，见 docs/00 E16。
-        return torch.matmul(scores, v)
+        output = torch.matmul(scores, v)
+        if state is not None:
+            # 2026-10-24（数学审计 F7）：parallel 以前**丢掉**传入的 past state，
+            # 于是 `_forward_hidden(..., mode="parallel", states=s)` 在 s 非零时
+            # 静默算的是另一个函数（probe: max|Δ|=0.2989）。这里补上 chunkwise
+            # 的同一个交叉项：位置 t 对 S_{-1} 的衰减是 γ^{t+1}。
+            idx = torch.arange(tgt_len, device=q.device)
+            gamma_pow = self.gamma.to(device=q.device, dtype=torch.float32)[:, None] \
+                ** (idx + 1)[None, :]                      # [H, L] = γ^{t+1}
+            output = output + torch.matmul(
+                q * gamma_pow.to(dtype=q.dtype)[None, :, :, None], state)
+        return output
 ```
 
 The old code divided the mask by sqrt(sum of mask) inside _decay_mask and divided the scores by sum of abs(scores) inside _parallel_retention; chunkwise and recurrent had neither step. So training (chunkwise), prefill (parallel) and decoding (recurrent) were three different functions, measured at mean abs(delta logit)=0.0158 with an argmax agreement rate of 99.66%. Worse, the evaluation script eval_holdout.py forces parallel, so every held-out number from the previous round (3.6287 / 2.8471 / 3.5023) was measuring a function other than the one that was trained. The fix removes both normalizations, so that the three paths differ only in how chunking and looping are implemented, not in the math. tests/test_parallel_chunkwise_equiv.py compares parallel vs chunkwise and parallel vs recurrent on a tiny model, with relative tolerances set against the logits scale, to stop anyone from adding private operations to one of the paths again.
@@ -815,7 +874,7 @@ see [01][04]
 
 **Status**: Fixed
 
-`retnet_hf/train.py` L580–L584
+`retnet_hf/train.py` L710–L714
 
 ```python
     ap.add_argument("--save_total_limit", type=int, default=DEFAULT_SAVE_TOTAL_LIMIT,
@@ -904,10 +963,14 @@ Verification: `tests/test_train_config_guards.py` goes through behavior rather t
 
 **Status**: Fixed
 
-`retnet_hf/plan.py` L508–L523
+`retnet_hf/plan.py` L507–L550
 
 ```python
-            if new.total_steps != old.total_steps:
+            reschedule = new.total_steps != old.total_steps
+            lr_now_old = lr_now_new = None
+            stage_changed = ([s.signature() for s in new.stages]
+                            != [s.signature() for s in old.stages])
+            if reschedule:
                 # docs/00 E18：改总步数会把余弦重铺，当前 LR 可能**向上跳**。
                 # 上一轮就这样在训练中途把 LR 抬过两次，等于做了一次没人批准的
                 # 热重启；日志里只留下一行"余弦随之重铺"。
@@ -915,13 +978,37 @@ Verification: `tests/test_train_config_guards.py` goes through behavior rather t
                 accept, lr_now_old, lr_now_new = should_accept_reschedule(
                     old, new, state.global_step)
                 if not accept:
-                    self.plan = old
                     print(
                         f"[plan] 拒绝本次计划变更：total_steps {old.total_steps} -> "
                         f"{new.total_steps} 会让当前 LR 从 {lr_now_old:.3e} 抬到 "
                         f"{lr_now_new:.3e}。若确实要重铺余弦，在该计划 JSON 里加 "
                         f"\"allow_reschedule\": true 后重新保存。", flush=True)
                     return
+            if stage_changed:
+                ds = self._dataset(trainer)
+                if ds is not None:
+                    # P2-2/P0-3：update_stages 是事务性的 —— 当前阶段改到不可用
+                    # （例如给无边界流写 require_eos: true）会抛错且不提交。
+                    # 这里保留旧计划继续训，并打印拒绝原因；不要让它等到下一个
+                    # batch 才在 DataLoader 里崩，也不要静默沿用旧参数。
+                    try:
+                        ds.update_stages([{"name": s.name,
+                                           "data_dir": str(s.resolved_dir()),
+                                           "mode": s.mode, "gc": s.gc,
+                                           "min_shards": s.min_shards,
+                                           "exclude": s.exclude,
+                                           "weight": s.weight,
+                                           "require_eos": s.require_eos}
+                                          for s in new.stages])
+                    except Exception as exc:                # noqa: BLE001
+                        print(f"[plan] 拒绝本次阶段变更：{type(exc).__name__}: {exc}\n"
+                              f"       继续使用旧阶段配置（{ds.active_name}）。",
+                              flush=True)
+                        return
+                    self._log(f"[plan] 语料阶段已更新为 {len(new.stages)} 段")
+                    self._stage_logged = None
+            self.plan = new
+            if reschedule:
                 state.max_steps = new.total_steps
 ```
 
@@ -935,7 +1022,7 @@ Verification: the four cases in `tests/test_plan_reschedule.py` - extending the 
 
 **Status**: Fixed
 
-`retnet_hf/data.py` L185–L201
+`retnet_hf/data.py` L198–L214
 
 ```python
     def refresh(self) -> bool:
@@ -957,7 +1044,7 @@ Verification: the four cases in `tests/test_plan_reschedule.py` - extending the 
         return True
 ```
 
-`retnet_hf/data.py` L151–L179
+`retnet_hf/data.py` L164–L192
 
 ```python
     def _scan(self):
@@ -1081,7 +1168,7 @@ Verification: `tests/test_regressions_extra.py::test_build_cmd_plan_passes_eval_
 
 **Status**: Fixed
 
-`retnet_hf/modeling_retnet.py` L222–L243
+`retnet_hf/modeling_retnet.py` L240–L261
 
 ```python
     def _recurrent_retention(self, q, k, v, state):
@@ -1120,7 +1207,7 @@ see [04]
 
 **Status**: Fixed
 
-`retnet_hf/modeling_retnet.py` L394–L438
+`retnet_hf/modeling_retnet.py` L412–L459
 
 ```python
 def _chunked_weighted_ce(logits, labels, wcodes=None, prompt_loss_weight=0.1,
@@ -1145,7 +1232,10 @@ def _chunked_weighted_ce(logits, labels, wcodes=None, prompt_loss_weight=0.1,
     flat_labels = labels.reshape(-1)
     n = flat_logits.shape[0]
     if chunk_tokens is None:
-        chunk_tokens = ce_chunk_tokens(V, chunk_bytes)
+        # <=0 表示“整段不分块”（对照实验），与 config 字段的文档一致；
+        # 旧调用点在这里 fall back 回 64 MB，而函数本身把预算 clamp 成 1 token，
+        # 于是“<=0 = 整段”从未成立（P0-1 残留的 doc/impl 不一致）。
+        chunk_tokens = n if int(chunk_bytes) <= 0 else ce_chunk_tokens(V, chunk_bytes)
     chunk_tokens = max(1, int(chunk_tokens))
 
     w = None
@@ -1183,16 +1273,19 @@ def ce_chunk_tokens(vocab_size: int, chunk_bytes: int = DEFAULT_CE_CHUNK_BYTES) 
     return max(1, int(chunk_bytes) // per_token)
 ```
 
-`retnet_hf/modeling_retnet.py` L622–L628
+`retnet_hf/modeling_retnet.py` L643–L652
 
 ```python
             # docs/00 E22：不再对整段 logits 做 .float()（B=16,L=2048,V=20000 时
             # 那是约 2.6 GB 的 fp32 副本），改为按**字节预算**分块求 CE。
             # 数值与旧实现一致：同样的权重码、同样的“除以权重和”。
+            # 注意不要写 `or DEFAULT`：0 是“整段不分块”的合法值，不是缺失。
+            _ce_bytes = getattr(self.config, "ce_chunk_bytes", DEFAULT_CE_CHUNK_BYTES)
+            if _ce_bytes is None:
+                _ce_bytes = DEFAULT_CE_CHUNK_BYTES
             loss = _chunked_weighted_ce(
                 logits, labels, wcodes, self.config.prompt_loss_weight,
-                chunk_bytes=int(getattr(self.config, "ce_chunk_bytes",
-                                        DEFAULT_CE_CHUNK_BYTES) or DEFAULT_CE_CHUNK_BYTES))
+                chunk_bytes=int(_ce_bytes))
 ```
 
 The old `forward` on the non-fused path first did `logits_f = logits.float()`, then reshape and compute cross-entropy. For this project (B=16, L=2048, V=20000) that step materializes about 2.6 GB of fp32 copy, while logits themselves (bf16) already occupy 1.3 GB, making it the dominant contributor to peak GPU memory. The first-round fix extracted loss computation into `_chunked_weighted_ce`, but hard-coded the chunk to 262144 tokens: that number is unrelated to vocabulary size and is larger than the total production token count (32768), so the loop ran exactly once and the full 2.6 GB copy remained untouched - the chunking parameter was decoration. The chunk is now derived backwards from a byte budget: `ce_chunk_tokens(V, 64MB)` = 64MB/(4V), which gives 838 tokens per chunk at V=20000 and cuts the production shape into 40 chunks; each chunk casts only `[chunk,V]` to fp32. Weight-code semantics are exactly identical to the old implementation (pad excluded, reply/plain=1, prompt=prompt_loss_weight, finally divided by the weight sum), and it degrades to a plain mean when `wcodes` is absent. Validation has two layers: numerically, `test_chunked_ce_matches_naive_weighted` requires `allclose` (atol=1e-5) against a naive whole-block fp32 implementation; structurally, `test_chunked_ce_splits_at_production_token_count` records the slices `F.cross_entropy` actually receives on a shape with n=32768 and asserts that the number of chunks is >= 2, that each chunk stays within budget, and that the total token count covers the input completely. The old test passed `chunk_tokens=7`, so it passed even if the parameter was ignored entirely - that is the 'tests the numbers but not the structure' hole.
@@ -1223,9 +1316,11 @@ def test_growth_guard_fails_when_reverted_to_zeros():
         assert not (dst / "model.safetensors").exists(), "可训性校验失败却仍然落盘了"
 ```
 
-This one is not a code error but a process gap: the repository had 11 tests, and not one of them checked 'does the parameter have a gradient', so 338M dead parameters passed every check along the way. The fix adds 6 test files, each corresponding to an id in 00, and each designed so that 'reverting the fix to the old behavior makes it fail': test_growth_trainable uses monkeypatch to randomly change the new rows to 0 and asserts that the growth script refuses to write the checkpoint; test_no_decay_1d tests both the enabled and the disabled direction; test_val_disjoint tests three path spellings; test_eos_present tests no boundary / boundary / explicit override; test_parallel_chunkwise_equiv tests that the two paths agree numerically; test_live_params requires the zero-parameter counting to be element-exact. This section quotes the most critical one of them: it proves that the E04 guard can really fail, rather than being decoration that is always true.
+This one is not a code error but a process gap: the repository had 11 tests, and not one of them checked 'does the parameter have a gradient', so 338M dead parameters passed every check along the way. The fix adds 7 test files, each corresponding to an id in 00, and each designed so that 'reverting the fix to the old behavior makes it fail': `test_growth_trainable` monkeypatches the new rows to zero and asserts the growth script refuses to write the checkpoint; `test_no_decay_1d` tests both directions; `test_val_disjoint` tests three path spellings; `test_eos_present` tests no boundary / boundary / explicit override plus the tail-eos sampling; `test_parallel_chunkwise_equiv` tests the two paths numerically; `test_live_params` requires the zero-parameter counting to be element-exact; `test_fused_ce` requires the fused loss and both gradients to match `F.cross_entropy`.
 
-Verification: `cd code && python -m pytest tests -q` -> **82 passed, 4 skipped**, and the two script-style tests `python tests/test_plan_gc.py` / `test_plan_pipeline.py` also all pass when run individually. The 4 skips are explicit skips in test_build_scripts when `data_cache/chat_pack_v13/bpe_tokenizer.json` is missing, not false passes. More important is the reverse verification: `test_growth_guard_fails_when_reverted_to_zeros` must return rc=2 when the initialization is reverted to all zeros; `test_grad_coverage` must halt when a parameter is frozen; `test_plan_eos` must go red when the require_eos passthrough is removed. The counts are measured on this snapshot and no longer quote historical numbers from a remote environment.
+The wording is narrower than before: **every code fix** now has a test that goes red when the fix is reverted; **documentation-only** fixes (N02/N03 and the prose/equation corrections) are guarded by `verify.py` A/E (byte-identical code excerpts) and by the counts in docs/00, not by a runtime test. The previous 'every fix has a test' claim was contradicted by the FIX_LOG's own P2-10/P2-11 gaps.
+
+How it is verified: `cd code && python -m pytest tests -q` -> **110 passed, 4 skipped**, and the two script-style tests `python tests/test_plan_gc.py` / `test_plan_pipeline.py` also all pass when run individually. The 4 skips are explicit skips in `test_build_scripts` when `data_cache/chat_pack_v13/bpe_tokenizer.json` is missing, not false passes. More important is the reverse verification: `test_growth_guard_fails_when_reverted_to_zeros` proves that the E04 guard can really fail, rather than being decoration that is always true.
 
 see [10][11]
 
@@ -1258,7 +1353,7 @@ def build_gamma(num_heads: int, formula: str = "logspace",
     return torch.pow(0.5, 1.0 / tau)
 ```
 
-`scripts/reinit_gamma.py` L153–L177
+`scripts/reinit_gamma.py` L161–L185
 
 ```python
     keys = sorted(k for k in sd if k.endswith(SUFFIX))

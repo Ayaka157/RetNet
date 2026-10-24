@@ -19,7 +19,7 @@ for each fix are written in `FIX_LOG.md` in the same directory, and the status t
   docs/
     00_error_table.md          E01–E23 + N01–N04: defect, root cause, current disposition
     00F1_fix_matrix.md         For each number: the fixed code excerpt + explanation (script-generated)
-    01_function_reference.md   103 functions, code excerpts extracted by AST (script-generated)
+    01_function_reference.md   108 functions, code excerpts extracted by AST (script-generated)
     02_resume_plan_220cny.md   Currently executable resume plan (incl. five gates and probe usage)
     03_architecture_changes.md Item-by-item changes from the original RetNet to the current implementation
     04_math_and_loss.md        Forward formulas and loss, each formula annotated with its code function
@@ -43,13 +43,13 @@ for each fix are written in `FIX_LOG.md` in the same directory, and the status t
 | E04 | Fixed | `grow_500m.py`: 5 backward steps + refuse to write to disk on zero gradient |
 | E05 | Fixed | `GrowthLayerNorm` defaults to `gamma_new=1.0` |
 | E06 | Fixed | `train.py` on by default + `--decay_1d` + optimizer group assertion |
-| E07 | Fixed | `GradCoverageCallback`: counts zero gradients after step 1 and stops |
-| E08 | Fixed | `_preflight` live-parameter ratio + `--allow_dead_params` + baseline |
+| E07 | Fixed | `GradCoverageCallback`: per-element zero-grad check after step 1 |
+| E08 | Fixed | `_preflight` live-parameter ratio + `--allow_dead_params` + monotone `ratio_ref` |
 | E09 | Fixed | `build_flat_corpus.py`: `--add-eos` defaults to True |
 | E10 | Fixed | `_data_supervisor.py` / `_prep_ext.py` pass `--add-eos` |
 | E11 | Fixed | `build_ctx_mix.py`: refuses when the source has `add_eos=false` |
-| E12 | Fixed | `Stage.require_eos` passed through the whole chain + `_FlatStage` spot check |
-| E13 | Fixed | production line writes `rebuild_cmd`/`source_ids`; `gc_stage` three-layer check |
+| E12 | Fixed | `Stage.require_eos` end-to-end + `_FlatStage` spot check; open stages reopen on reload |
+| E13 | Fixed | producer proof + legacy `manifest.json`; `gc_stage` four checks |
 | E14 | Fixed | `assert_val_disjoint`: path + declared provenance + line hash |
 | E15 | Fixed | `load_best_model_at_end=False`, offline best-model selection (docs/02_resume_plan_220cny.md) |
 | E16 | Fixed | removed the two normalizations unique to parallel |
@@ -59,7 +59,7 @@ for each fix are written in `FIX_LOG.md` in the same directory, and the status t
 | E20 | Fixed | `run_task` plan branch now passes `eval_batch_mult` |
 | E21 | Fixed | recurrent `tgt_len==1` fast path |
 | E22 | Fixed | `_chunked_weighted_ce` chunks by byte budget |
-| E23 | Fixed | every fix has a test that "goes red if the change is reverted" |
+| E23 | Fixed | every **code** fix has a test that "goes red if the change is reverted"; doc-only fixes are guarded by `verify.py` A/E |
 | N01 | Fixed | `reinit_gamma.py` writes per head + shard merge |
 | N02 | Doc corrected (see N01) | report convention: the two medians, all heads / live heads |
 | N03 | Doc corrected (no code) | layer width counted from per-tensor live rows and columns |
@@ -94,7 +94,7 @@ are outside the per-function documentation scope; they are described by their do
 
 ```powershell
 cd code
-python -m pytest tests -q          # 82 passed, 4 skipped
+python -m pytest tests -q          # 110 passed, 4 skipped
 python tests/test_plan_gc.py       # all passed (script-style)
 python tests/test_plan_pipeline.py # all passed (script-style)
 ```
@@ -113,11 +113,11 @@ python tests/test_plan_pipeline.py # all passed (script-style)
 
 | Scenario | Behavior |
 |---|---|
-| Starting from a pruned/grown checkpoint | when the live-parameter ratio is <95% you need `--allow_dead_params`; or first run one training pass with that switch to write a `live_params.json` baseline |
+| Starting from a pruned/grown checkpoint | when the live-parameter ratio is <95% you need `--allow_dead_params`; the first admitted run records `ratio_ref`, which is **never lowered** by a later 2% drop (the tolerance is cumulative). The `output_dir` baseline is read only under `--resume` |
 | Turning off the no-decay rule for 1-D parameters | write `no_decay_1d: false` in the config and the launcher passes `--decay_1d` (previously silently ignored) |
-| Gradient coverage check | counts zero-gradient parameters after step 1; stops when the element ratio exceeds `--dead_grad_tol` (default 2%) |
+| Gradient coverage check | counts, per element, the gradients that are zero after step 1, subtracts each parameter's own known zero-weight mass, and stops when the unexplained share exceeds `--dead_grad_tol` (default 2%). On the real v21 checkpoint the unexplained share is 24,768 elements = 0.0049%, reported but not stopped |
 | Evaluation size | `--eval_batches N` caps the number of evaluation batches; default 0 = no limit (this used to be a dead field) |
-| Flat stream without eos | write `require_eos: false` for that stage in the plan (this key now really takes effect) |
+| Flat stream without eos | write `require_eos: false` for that stage in the plan; changing it on an already-open stage reopens the stage (or is rejected transactionally if the data cannot satisfy it) |
 | Validation-set isolation | three-layer check: path / meta.json provenance / line content; the content layer scans at most 200,000 lines by default |
 | Best-model selection | no selection during training (`load_best_model_at_end=False`); compare offline with `eval_holdout.py` after training |
 

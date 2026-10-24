@@ -88,3 +88,78 @@ def test_hot_reload_does_not_drop_require_eos(tmp_path: Path):
     ds.update_stages([{**plan_stage_specs(parse_plan(
         _plan_raw(d, require_eos=False, weight=2), Path("<test>")))[0]}])
     assert ds.stage_ready(0)[0] is True
+
+
+def _eos_dir(tmp_path: Path, name: str = "eos") -> Path:
+    d = tmp_path / name
+    d.mkdir()
+    rng = np.random.default_rng(2)
+    arr = rng.integers(3, 20000, size=(SEQ + 1) * 20, dtype=np.int16)
+    arr[::16] = 2
+    np.save(d / "shard_00000.npy", arr)
+    return d
+
+
+def test_hot_reload_reopens_an_already_open_stage_for_weight(tmp_path: Path):
+    """P2-2 的核心：open 之后再改 weight，缓存对象必须重建。
+
+    旧实现按 (name, data_dir) 复用，probe 的结果是 weight 仍是 1、wcodes 全 1。
+    """
+    d = _eos_dir(tmp_path)
+    ds = StagePackedDataset(plan_stage_specs(
+        parse_plan(_plan_raw(d, require_eos=True, weight=1), Path("<test>"))), SEQ)
+    ds.set_stage(0)                                   # 先打开
+    assert set(ds[0]["wcodes"].tolist()) == {1}
+    before = ds._cache[0]
+    ds.update_stages([{**plan_stage_specs(parse_plan(
+        _plan_raw(d, require_eos=True, weight=5), Path("<test>")))[0]}])
+    assert ds._cache[0] is not before, "open 之后改 weight 仍然复用了旧对象"
+    assert set(ds[0]["wcodes"].tolist()) == {5}, \
+        "open 之后改 weight，wcodes 没有跟着变（P2-2 回归）"
+
+
+def test_hot_reload_reopens_an_already_open_stage_for_require_eos(tmp_path: Path):
+    """把已打开的无边界流改成 require_eos: true 必须立刻失败，而不是静默沿用旧值。
+
+    `update_stages` 是事务性的：抛错后旧阶段仍然可用，训练不会在下一个 batch
+    才崩，也不会出现“计划说 true、实际跑 false”的静默偏差。
+    """
+    d = _eos_free_dir(tmp_path)
+    ds = StagePackedDataset(plan_stage_specs(
+        parse_plan(_plan_raw(d, require_eos=False), Path("<test>"))), SEQ)
+    ds.set_stage(0)
+    before = ds._cache[0]
+    assert before.require_eos is False
+    with pytest.raises(ValueError, match="require_eos: false"):
+        ds.update_stages([{**plan_stage_specs(parse_plan(
+            _plan_raw(d, require_eos=True), Path("<test>")))[0]}])
+    assert ds._cache[0] is before, "失败的更新不许提交半个新状态"
+    assert ds._cache[0].require_eos is False
+    assert ds.stage_ready(0)[0] is True
+
+
+def test_hot_reload_reopens_an_already_open_stage_for_exclude(tmp_path: Path):
+    d = _eos_dir(tmp_path)
+    extra = d / "skypile_00000.npy"
+    rng = np.random.default_rng(3)
+    arr = rng.integers(3, 20000, size=(SEQ + 1) * 5, dtype=np.int16)
+    arr[::16] = 2
+    np.save(extra, arr)
+    ds = StagePackedDataset(plan_stage_specs(
+        parse_plan(_plan_raw(d), Path("<test>"))), SEQ)
+    ds.set_stage(0)
+    assert len(ds) == 25
+    ds.update_stages([{**plan_stage_specs(parse_plan(
+        _plan_raw(d, exclude=["skypile_"]), Path("<test>")))[0]}])
+    assert len(ds) == 20, "open 之后改 exclude，分片集合没有跟着变（P2-2 回归）"
+
+
+def test_unchanged_spec_still_reuses_the_open_stage(tmp_path: Path):
+    """只有参数真的变了才重开；计划文件被触碰一次不该无谓地重新 mmap。"""
+    d = _eos_dir(tmp_path)
+    raw = _plan_raw(d, require_eos=True, weight=2)
+    ds = StagePackedDataset(plan_stage_specs(parse_plan(raw, Path("<test>"))), SEQ)
+    ds.set_stage(0)
+    before = ds._cache[0]
+    ds.update_stages(plan_stage_specs(parse_plan(raw, Path("<test>"))))
+    assert ds._cache[0] is before

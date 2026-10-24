@@ -1,5 +1,10 @@
 # FIX LOG — 20261024_Submit_pre-audit
 
+> **Round 2 appended at the end (2026-10-24).** It answers `20261024_verification/`
+> (`VERIFICATION_REPORT.md` + `MATH_AND_THEORETICAL_CONSISTENCY_AUDIT.md`) and supersedes the
+> earlier test counts and the two baseline / gradient-coverage descriptions. The body below is
+> the round-1 record, kept as written.
+
 Scope: every implementation defect in `_audit_fixed/AUDIT_REPORT.md` (6 × P0, 9 × P1, 11 × P2).
 Method: read the report, then read the code before changing it; for each item re-check the
 report's claim against the actual source, fix the **shared** root cause, and add a test that
@@ -330,3 +335,96 @@ python tests/test_plan_pipeline.py     → all pass
 4. `verify.py` covers 7 files at function level; `plan.py`, `control.py`, `provenance.py`,
    `defaults.py`, `scripts/`, `tests/` rely on docstrings and tests (scope stated in README).
 5. GPU performance numbers were not reproduced; no performance claim in this log is new.
+
+---
+
+# Round 2 — response to `20261024_verification/` (2026-10-24)
+
+Method: for every report item, re-check the stated mechanism against the source, fix the shared
+root cause, add a test that goes red when the fix is reverted, then regenerate `docs/01` /
+`docs/00F1` from the code and refresh `MANIFEST.sha256`. The report's "PASS" items were not
+re-touched except where a shared-root-cause review found the same defect on a sibling path.
+Final state in this tree: `verify.py` PASS (108 functions, 27 status rows, 23 literal contracts,
+manifest complete); `cd code && python -m pytest tests -q` → **110 passed, 4 skipped**; both
+script-style tests pass.
+
+| Report item | What the report claimed | Root cause | Fix | Verification |
+|---|---|---|---|---|
+| P0-2 (cond.) | `ratio_min = min(previous, ratio)` lets 12 × −1.9 % erode 0.330 → 0.102 while admitting every step | one number served both as "trend" and as the comparison reference, and it was updated by the run it admitted | `ratio_ref` is a separate, monotone non-decreasing reference (`max(previous, ratio, file_ref)`); `ratio_min` kept for display only; `read_live_baseline` prefers `ratio_ref`; `output_dir` baseline trusted only under `--resume` (`live_baseline_dirs`) | `tests/test_preflight_live.py`: 12-run replay (first drop admitted, second refused, ref stays 0.330), revival raises the ref, legacy-file fallback, resume-only rule |
+| P0-3 / P2-2 (FAIL) | an already-open stage keeps `weight=1` / `require_eos=False` after the plan changes them | `update_stages` reused cached objects keyed only by `(name, data_dir)` | reuse keyed by `_stage_open_key` (mode/weight/exclude/require_eos); the active stage is reopened immediately; the update is transactional and an invalid edit is rejected by the plan callback | `tests/test_plan_eos.py`: open first, then change weight (wcodes 1→5), exclude (row set), `require_eos` (invalid flip raises, old stage intact), unchanged spec still reuses |
+| P0-4 (cond.) | per-parameter `grad.abs().max()` hides zeroed rows/columns | the statistic was "any element alive ⇒ tensor alive" | per-element non-zero counting; dead elements minus each parameter's own zero-weight count = "unexplained"; sparse embedding judged at parameter level | `tests/test_grad_coverage.py`: partial zeroed gradient detected; known zero-weight mass accepted at tol=0; it cannot mask another frozen tensor |
+| P0-6 (cond.) | real `pretrain_v2` has no `meta.json`, so the historical `gc:true` stage frees 0 | the guard only looked for `meta.json`; the legacy pipeline writes `manifest.json` | `_legacy_manifest_sources` accepts the `prepare_pretrain_v2` schema; every deleted shard must match a declared source prefix | `tests/test_producer_gc.py` (manifest dir, unregistered shard refused, malformed manifest); manual probe on a copy of 3 real `pretrain_v2` shards freed 0.30 GB and kept `manifest.json` + `*_val.npy` |
+| P2-4 (cond.) | `_add_citations.py` points at pre-rename filenames; `add_00/add_02` exit "找不到小节" | both the document paths **and** the section anchors were from the old tree; the script also resolved `docs/` against `<snapshot>/code` | paths resolve to the current 00/02, anchors follow the current headings, `RETNET_DOC_ROOT` override, `_missing` guard | `tests/test_doc_tools.py`: entry points exist, every anchor exists in the real docs, both inserters run on a temp copy |
+| P2-5 (FAIL) | docs/04 still drew `Dropout` after `W_O` | hand-written equation was not regenerated (docs/04 is outside the A/E scope) | §1 and §4.6 now both put dropout inside MSR, before `out_proj`; the "older version drew this wrongly" wording removed | `verify.py` A/E covers docs/01/00F1, not 04; grep-checked both equations against `MultiScaleRetention.forward` |
+| P2-6 (cond.) | "thirteen P0s" (18 rows), "six rewrites" (7 listed), "6 new test files" (7) | hand-written counts | counts corrected in docs/00 (P0 count removed, P1-9 seven, E23 seven) | `verify.py` does not prove prose; re-read against the tables |
+| P2-7 (cond.) | docs/01 L1470 said "Training uses chunkwise" unconditionally | generated from an explanation that ignored the launcher caveat | `expl_en.json` now states: chunkwise on the `run_task.py` path, direct `train.py` defaults to parallel; docs/04 says the same next to the formula | regenerated `docs/01`; `verify.py` A/B |
+| P2-11 / F1 (cond.) | fused backward overwrites the target with −1 instead of subtracting one; gradient differs while loss matches | one-line `scatter_` misuse, no test ever set `RETNET_FUSED_CE=1` | `p[rows, target] -= 1.0`; docstring records the failure | `tests/test_fused_ce.py`: element-wise loss + both gradients vs `F.cross_entropy`, multi-chunk case, real model forward/backward with and without the switch (probe: gradient max diff was 4.4e-2, now < 1e-5) |
+| F2 | §4.5 cross-chunk exponent missing `C` | doc error | `S_prev[i] = γ^{iC}S0 + Σ (γ^C)^{i-1-j} U_j`, `T = (γ^C)^{i-1-j}`, with the end-of-chunk derivation | matches `retention_fast.py::chunkwise_batched` line by line |
+| F4 / F9 | §9 conflated weight counts with functional width; zero count stale | doc error **plus a report error**: the audit's "4,194,304 unused non-zero weights / functional-active ≈161.8 M" is wrong | §9 rewritten as a measured table: total 504,179,896, zero 338,196,736 (67.0786 %), residual 768, q/k 12/16 heads, value 1536/2048; `beta_new` is non-zero for 256 channels in `blocks.18/19.norm1/norm2`, so the input columns 768–1023 in those layers are **used**, not unused; the measured unexplained dead-gradient mass is 24,768 elements (0.0049 %) | re-measured on the real `checkpoints/retnet_500m_v21_export` (not copied from the report): 1,024 non-zero `beta_new`; 163,840 of 262,144 non-zero `blocks.18.q_proj[:,768:1024]` weights have non-zero gradient; a real step-1 guard run gives 325,421,504 dead elements (325,396,736 known zeros + 24,768 unexplained) |
+| F5 / F6 / F16 | `use_gla` is not GLA; γ domain unchecked; γ is per-layer | misnomer + missing guard | docs/04 says "learnable global decay, not GLA" and keeps the flag for compatibility; `_preflight` rejects γ∉(0,1] (both `>1` and `<=0`); 440 per-layer gammas documented | `tests/test_preflight_live.py` (γ=1.5 refused, γ=1.0 accepted) |
+| F7 | `mode="parallel"` ignored a non-zero state | missing cross term in `_parallel_retention` | added `(q·γ^{t+1})·S_{-1}`; `forward` passes `state` | `tests/test_regressions_extra.py::test_parallel_with_a_past_state_matches_chunkwise` (and the zero-state path is unchanged) |
+| F8 / F13 / F10 / F11 / F12 / F15 / F17 | flat `wcodes` not always 1; eos sampling was prefix-only; xPos/normalisation/growth wording; embed_scale consequence; byte-budget version note | doc/implementation drift | docs/04 and docs/03 corrected; `_check_boundaries` samples 8 evenly spaced windows per shard | `tests/test_eos_present.py::test_eos_in_the_tail_of_a_shard_is_found` |
+| F14 | odd `key_dim` fails only at first forward | missing constructor guard | `key_dim % 2` check in `MultiScaleRetention.__init__` | `tests/test_regressions_extra.py::test_odd_key_dim_is_rejected_at_construction` |
+| P0-1 residual | `ce_chunk_bytes<=0` documented as whole segment, implementation fell back to 64 MB | `or DEFAULT` at the call site + `max(1, …)` in the function | `chunk_bytes<=0` → one segment; call site passes the raw config value | `tests/test_regressions_extra.py`: `chunk_bytes=0` yields one `F.cross_entropy` call, end-to-end through `forward` |
+| E23 (overstated) | "every fix has a test" | doc-only fixes cannot have a runtime test | wording narrowed to "every **code** fix"; doc-only fixes are guarded by `verify.py` A/E | docs/00, README, `fix_status.py` note |
+
+## Where this round believes the report is wrong
+
+1. **F4's "4,194,304 unused non-zero weights" and "functional-active ≈161.8 M" are not what the
+   checkpoint says.** The audit claims the q/k/v/g/ffn0 input columns 768–1023 in layers 18–19
+   "multiply zero activations". They do not: `beta_new` is non-zero for 256 channels in
+   `blocks.18/19.norm1` and `norm2` (1,024 entries total), so `Norm1` emits a learned non-zero
+   constant on those 256 channels (measured max 0.0287 on a real batch), and those columns are
+   used. On the same batch, 163,840 of the 262,144 non-zero weights in
+   `blocks.18.msr.q_proj[:,768:1024]` received a non-zero gradient. The rest of F4 (residual 768,
+   q/k 12/16 heads, value 1536/2048, the non-zero count) is confirmed. The doc now states the
+   measured facts; the "functional-active" estimate is withdrawn rather than replaced with
+   another derived number.
+2. **F4's count of the dead mass is replaced by a measurement, not an estimate.** A real step-1
+   run of the new guard on v21 gives 325,421,504 zero-gradient elements: 325,396,736 known
+   zero-weight mass plus **24,768** unexplained non-zero dead elements (0.0049 %), all of them
+   per-head `msr.gamma` and `group_norm.weight` channels of value heads outside the live width
+   (10 dead heads in layers 0–17, 6 in 18–19). That is a better number than any subtraction of
+   counts, and it is the first time the guard sees this class at all.
+3. **P0-4's probe number ("0.14 %, only gamma_new/beta_new") does not transfer to the real
+   checkpoint.** The mechanism it identified (per-parameter statistics hide partial dead mass)
+   is exactly right and is what this round fixes; but on v21 the newly visible non-zero dead mass
+   is the gamma/GroupNorm entries above, not `gamma_new`/`beta_new` (those are also dead, but
+   they are zero weights, so they belong to E08's known mass).
+
+## Round-2 residual risk / what was not changed
+
+1. The **main repository** (`E:\Workspaces\RetNet\retnet_hf`, `docs/04_模型数学与损失.md`) is a
+   different, older revision. This round fixes the audited submission tree only; porting the
+   changes back to the main repo is a separate merge (the submission README says the repo is the
+   authoritative source, but the audited artifact is this snapshot).
+2. **GradCoverage element accounting**: the "known dead" allowance is subtracted **per parameter
+   by count**, not by element-wise intersection. A deliberately constructed tensor whose dead
+   half is disjoint from its zero-weight half would still be under-reported. On the real v21
+   checkpoint an exact element-wise mask probe (alive-mask union + `(p != 0)`) gave **the same
+   24,768** as the count method, so nothing is masked there; the residual is the contrived case.
+   An exact version in the callback needs a per-element liveness mask (≈0.5 GB for this model)
+   and was rejected for the 8 GiB target.
+3. **Fused CE** is now gradient-correct in fp32 tests; the bf16/autocast path was not re-benchmarked.
+4. `retention_fast`/fused-CE **performance** claims remain historical; no GPU benchmark was run.
+5. The documentation outside `docs/01`/`docs/00F1` is still hand-written; only the counts and the
+   specific equations listed above are machine-adjacent. `verify.py` H is 23 literals, not prose.
+
+## Round-2 verification log (from this directory)
+
+```
+python verify.py
+  [A] parsed 108 function sections in 01
+  [B] 108 functions in code, 108 documented
+  [D] 00 has 27 ids, 01 cites 19, 0 dangling
+  [E] 00F1 parsed 27 entries, 44 code blocks
+  [F] 00F1 covers 27/27 ids
+  [G] status tables: fix_status 27, 01 27, README 27, 00F1 27
+  [H] literal contracts: 23
+  [I] MANIFEST 70 entries, 0 missing, 0 hash mismatches, 0 unlisted; 70 files in tree
+  PASS
+
+cd code && python -m pytest tests -q   → 110 passed, 4 skipped
+python tests/test_plan_gc.py           → all pass
+python tests/test_plan_pipeline.py     → all pass
+```

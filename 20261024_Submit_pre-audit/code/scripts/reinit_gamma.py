@@ -111,6 +111,14 @@ def load_checkpoint_state(src: Path) -> dict:
             raise SystemExit(
                 f"index 声明了 {len(weight_map)} 个键，分片里只找到 "
                 f"{len(sd)} 个，缺 {len(missing)} 个（如 {missing[:5]}）")
+        # 2026-10-24（P1-7 残留）：反方向也要查。分片里出现 index 未声明的键，
+        # 说明索引与分片不是同一次导出的；合并后写出会把它们算进去/或被旧值
+        # 覆盖，属于静默的不一致，直接拒绝。
+        extra = sorted(set(sd) - set(weight_map))
+        if extra:
+            raise SystemExit(
+                f"分片里有 {len(extra)} 个 index 未声明的键（如 {extra[:5]}）："
+                f"索引与分片不一致，拒绝合并。")
         return sd
     files = sorted(src.glob("*.safetensors"))
     if not files:

@@ -121,25 +121,38 @@ class _FlatStage:
             self._check_boundaries()
         self._wc = np.full(seq_len, self.weight, dtype=np.int64)
 
+    #: 每个分片抽查几个等距窗口（数学审计 F13：只取开头会误伤“eos 在后段”的片）。
+    _BOUNDARY_WINDOWS = 8
+
     def _check_boundaries(self, sample: int = 2_000_000) -> None:
-        """抽查前 sample 个 token 里是否出现 eos；没有就拒绝。
+        """抽查约 sample 个 token 里是否出现 eos；没有就拒绝。
 
         eos id=2 由 tokenizer 固定（pad=0 / bos=1 / eos=2），见
         `scripts/prepare_pretrain_v2.py` 的构造与 `bpe_tokenizer.json`。
         不逐片全扫，是因为一片 2.5e8 token；抽查 2M 足够发现"整包没边界"。
+
+        2026-10-24（数学审计 F13）：旧实现每片只取**开头** sample/片数 个 token。
+        如果某个分片的 eos 只出现在后段，它会被误判成无边界而拒绝整段。
+        现在每片取 ``_BOUNDARY_WINDOWS`` 个等距的**连续小窗口**，把抽查摊到
+        整片；总读取量仍约为 sample，且是连续段而不是跨页 stride。
         """
         if not self.shards:
             return
         per = max(1, sample // len(self.shards))
+        width = max(1, per // self._BOUNDARY_WINDOWS)
         seen = 0
         for _p, arr, _n in self.shards:
-            take = min(int(arr.shape[0]), per)
-            if take <= 0:
+            n = int(arr.shape[0])
+            if n <= 0:
                 continue
-            seg = np.asarray(arr[:take])
-            seen += take
-            if int((seg == 2).sum()) > 0:
-                return
+            span = max(0, n - width)
+            starts = sorted({span * k // max(1, self._BOUNDARY_WINDOWS - 1)
+                             for k in range(self._BOUNDARY_WINDOWS)})
+            for off in starts:
+                seg = np.asarray(arr[off:off + width])
+                seen += int(seg.shape[0])
+                if int((seg == 2).sum()) > 0:
+                    return
             if seen >= sample:
                 break
         raise ValueError(
@@ -235,17 +248,81 @@ class _FlatStage:
         return chunk[:-1], chunk[1:], self._wc
 
 
-def _proves_rebuildable(meta: dict) -> bool:
-    """``meta.json`` 是否足以证明这份数据可重建（E13）。
+def _legacy_manifest_sources(manifest) -> set[str] | None:
+    """``prepare_pretrain_v2.py`` 的 ``manifest.json`` 是否构成可重建证明。
+
+    这个产线（``scripts/prepare_pretrain_v2.py``）不写 ``meta.json``：它按来源
+    往 ``manifest.json`` 里追加 ``runs``，每条记录 tokens / docs / skip_docs，
+    源仓库名到 HF repo 的映射写在同一脚本的 ``SOURCES`` 表里。于是
+    “来源 + 从流里第几篇继续”是可复核的，只是字段名不同。
+
+    只接受**完整形状**：每个 key 都必须是带非空 ``runs`` 的 dict，每条 run 都有
+    正的 ``tokens`` 与整数 ``skip_docs``。形状不符就返回 None（不是证明）。
+    """
+    if not isinstance(manifest, dict) or not manifest:
+        return None
+    sources = set()
+    for name, entry in manifest.items():
+        if not isinstance(entry, dict):
+            return None
+        runs = entry.get("runs")
+        if not isinstance(runs, list) or not runs:
+            return None
+        for run in runs:
+            if not isinstance(run, dict):
+                return None
+            try:
+                if int(run["tokens"]) <= 0:
+                    return None
+                int(run["skip_docs"])
+            except (KeyError, TypeError, ValueError):
+                return None
+        sources.add(str(name))
+    return sources
+
+
+def _proves_rebuildable(meta: dict, shard_names=None) -> bool:
+    """``meta.json`` / ``manifest.json`` 是否足以证明这份数据可重建（E13）。
 
     新产线写 ``rebuild_cmd``（完整 argv）与 ``source_ids``；旧产线只写了
     ``sources`` + ``text_fields``（字段名与通配符都在，足以按同一口径重跑），
     这种也要认——否则所有已经产出的包都会被判“不可重建”，GC 永远删不掉，
     plan 依赖的磁盘回收一点都不会发生。
+
+    2026-10-24（P0-6 残留）：真实 ``data_cache/pretrain_v2`` 里**没有
+    meta.json**，它是 ``prepare_pretrain_v2.py`` 产的，只写 ``manifest.json``。
+    旧检查只看 meta.json，于是 plan_ddp2 那个 ``gc:true`` 的 flat 阶段仍然
+    释放 0 字节。现在第三种证明认这个 manifest，并且要求**要删的每个分片都能
+    对上 manifest 里的一个来源前缀**（``<source>_00000.npy``）：证明这些文件
+    确实是这套 manifest 的产物，而不是同目录里混进来的无主数据。
     """
     if meta.get("rebuild_cmd") or meta.get("source_ids"):
         return True
-    return bool(meta.get("sources")) and bool(meta.get("text_fields"))
+    if meta.get("sources") and meta.get("text_fields"):
+        return True
+    sources = _legacy_manifest_sources(meta)
+    if sources is None:
+        return False
+    if shard_names is not None:
+        for name in shard_names:
+            base = Path(str(name)).name
+            if not any(base.startswith(src + "_") for src in sources):
+                return False
+    return True
+
+
+def _stage_open_key(sp: dict) -> tuple:
+    """一次打开的 stage 对象实际依赖的全部字段（P2-2/P0-3）。
+
+    旧实现按 ``(name, data_dir)`` 复用已打开的阶段，于是改 ``weight`` /
+    ``require_eos`` / ``mode`` / ``exclude`` 不会重建对象：计划文件改了、
+    训练用的还是旧参数（报告里 probe 到的正是这种情况）。
+    ``seq_len`` 来自数据集构造参数，不随 spec 变；``steps`` / ``gc`` /
+    ``min_shards`` 只被回调读取，不属于对象状态，因此不进这个键。
+    """
+    return (str(sp["name"]), str(sp["data_dir"]), str(sp["mode"]),
+            sp.get("weight"), tuple(str(x) for x in (sp.get("exclude") or ())),
+            bool(sp.get("require_eos", True)))
 
 
 class StagePackedDataset(Dataset):
@@ -278,7 +355,24 @@ class StagePackedDataset(Dataset):
 
     # -- 阶段管理 ---------------------------------------------------
     def update_stages(self, stages: list[dict]) -> None:
-        """替换阶段列表（计划热更新时调用）。已打开的阶段尽量复用。"""
+        """替换阶段列表（计划热更新时调用）。
+
+        2026-10-24（P2-2/P0-3）：旧实现按 ``(name, data_dir)`` 复用缓存对象，
+        完全不看对象是在什么参数下打开的。于是对**已经打开**的阶段改
+        ``weight`` / ``require_eos`` / ``mode`` / ``exclude``，计划文件变了、
+        数据集里的对象没变 —— 报告用 probe 复现的正是这个：open 之后把
+        ``require_eos`` 从 false 改成 true，``_FlatStage.require_eos`` 还是
+        False、``weight`` 还是 1。
+
+        现在的规则：
+
+        * 新 spec 与打开时的 spec 的 ``_stage_open_key`` 相同 -> 复用对象；
+        * 不同 -> 丢弃缓存，下次访问时按新 spec 重新打开（非当前阶段）；
+        * **当前阶段**不同 -> 在这里立即重新打开，让变更当场生效；
+        * 重新打开失败（例如把无边界流改成 ``require_eos: true``）-> 整个
+          更新**不提交**并抛错。调用方（plan 回调）捕获后保留旧计划继续训，
+          而不是让训练在下一个 batch 才崩、也不是静默沿用旧参数。
+        """
         new_specs = []
         for s in stages:
             new_specs.append({
@@ -292,42 +386,62 @@ class StagePackedDataset(Dataset):
                 # docs/00 E12：默认要求文档边界，显式 false 才放行无边界流。
                 "require_eos": bool(s.get("require_eos", True)),
             })
-        # 按 (name, data_dir) 复用已打开的阶段，避免热更新时重复 mmap
+        active = min(self._active, max(0, len(new_specs) - 1))
+        # 按 (name, data_dir) 找到旧对象；是否可复用由打开键决定。
         reuse = {}
-        for i, sp in enumerate(self._specs):
-            if i in self._cache:
-                reuse[(sp["name"], sp["data_dir"])] = self._cache[i]
-        self._specs = new_specs
-        self._cache = {}
-        for i, sp in enumerate(new_specs):
-            key = (sp["name"], sp["data_dir"])
-            if key in reuse:
-                self._cache[i] = reuse[key]
-        self._active = min(self._active, max(0, len(self._specs) - 1))
+        for i, st in self._cache.items():
+            if i < len(self._specs):
+                old = self._specs[i]
+                reuse[(old["name"], old["data_dir"])] = (old, st)
+        committed = []          # 新 spec 列表（全部成功后才写回 self）
+        committed_cache = {}
+        active_was_open = self._active in self._cache
+        for idx, sp in enumerate(new_specs):
+            old = reuse.get((sp["name"], sp["data_dir"]))
+            if old is None:
+                committed.append(sp)
+                continue
+            old_sp, st = old
+            if _stage_open_key(old_sp) == _stage_open_key(sp):
+                committed.append(sp)
+                committed_cache[idx] = st
+                continue
+            if idx == active and active_was_open:
+                # 立即重开：生效点就在这里，失败点也在这里（事务性）。
+                committed_cache[idx] = self._open_stage(idx, sp)
+            committed.append(sp)
+
+        self._specs = committed
+        self._cache = committed_cache
+        self._active = active
+
+    def _open_stage(self, i: int, sp: dict):
+        """按 spec 构造一个阶段对象（唯一打开入口，供缓存与热更新共用）。"""
+        mode = sp["mode"]
+        if mode == "auto":
+            mode = "packed" if (Path(sp["data_dir"]) / "train.ids.npy").exists() else "flat"
+        if mode == "packed":
+            st = _PackedStage(sp["name"], sp["data_dir"], self._seq_len, sp.get("weight"))
+        elif mode == "flat":
+            # P2-2：weight 也必须带进来。旧实现只传 exclude/require_eos，
+            # 计划里写 weight: 3 会被静默丢掉（wcode 恒为 1），
+            # 而 _PackedStage 那条分支是传的 —— 同一条计划两种行为。
+            wt = sp.get("weight")
+            st = _FlatStage(sp["name"], sp["data_dir"], self._seq_len,
+                            weight=1 if wt is None else wt,
+                            exclude=sp.get("exclude"),
+                            require_eos=bool(sp.get("require_eos", True)))
+        else:
+            raise ValueError(f"未知的 stage mode {mode!r}（阶段「{sp['name']}」）")
+        print(f"[stage] 打开阶段 {i}「{sp['name']}」mode={mode} rows={len(st)}",
+              flush=True)
+        return st
 
     def _stage(self, i: int):
         st = self._cache.get(i)
         if st is None:
-            sp = self._specs[i]
-            mode = sp["mode"]
-            if mode == "auto":
-                mode = "packed" if (Path(sp["data_dir"]) / "train.ids.npy").exists() else "flat"
-            if mode == "packed":
-                st = _PackedStage(sp["name"], sp["data_dir"], self._seq_len, sp.get("weight"))
-            elif mode == "flat":
-                # P2-2：weight 也必须带进来。旧实现只传 exclude/require_eos，
-                # 计划里写 weight: 3 会被静默丢掉（wcode 恒为 1），
-                # 而 _PackedStage 那条分支是传的 —— 同一条计划两种行为。
-                wt = sp.get("weight")
-                st = _FlatStage(sp["name"], sp["data_dir"], self._seq_len,
-                                weight=1 if wt is None else wt,
-                                exclude=sp.get("exclude"),
-                                require_eos=bool(sp.get("require_eos", True)))
-            else:
-                raise ValueError(f"未知的 stage mode {mode!r}（阶段「{sp['name']}」）")
+            st = self._open_stage(i, self._specs[i])
             self._cache[i] = st
-            print(f"[stage] 打开阶段 {i}「{sp['name']}」mode={mode} rows={len(st)}",
-                  flush=True)
         return st
 
     def set_stage(self, i: int) -> None:
@@ -374,7 +488,8 @@ class StagePackedDataset(Dataset):
         1. 只删本阶段自己登记的文件，不 rm -rf 整个目录；
         2. 该目录若被别的阶段引用，跳过；
         3. 该目录若是验证集目录（``protect()`` 登记过），跳过；
-        4. 目录里必须有 ``meta.json`` 证明“可重建”（E13）。
+        4. 目录里必须有 ``meta.json``（新产线）或 ``manifest.json``（旧产线）
+           证明“可重建”（E13）。
         """
         if not (0 <= i < len(self._specs)):
             return 0
@@ -392,28 +507,32 @@ class StagePackedDataset(Dataset):
         st = self._cache.get(i)
         if st is None or not hasattr(st, "files"):
             return 0
+        targets = st.files()
         # 2026-10-20（docs/00 E13）：删除前必须证明"可重建"。
         # 上一轮只查了"是否与别的阶段同目录""是否验证集"，然后就删了，
         # 结果 hf_pack_* 与 pretrain_v2 的分片全部不可复核。
-        # 现在要求目录里有一份 meta.json，并且写明 source_ids 或 rebuild_cmd；
-        # 缺一个就拒绝删除——宁可少删，不可删错。
-        meta = d / "meta.json"
-        if not meta.exists():
-            print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：缺少 {meta}，"
+        # 2026-10-24（P0-6 残留）：真实 pretrain_v2 没有 meta.json，旧产线只写
+        # manifest.json，所以两种证明文件都认；manifest 还要逐分片核对来源前缀。
+        proof = None
+        for cand in (d / "meta.json", d / "manifest.json"):
+            if not cand.exists():
+                continue
+            try:
+                obj = json.loads(cand.read_text(encoding="utf-8"))
+            except Exception as exc:                            # noqa: BLE001
+                print(f"[gc] {cand} 读不了（{exc}），继续试下一种证明", flush=True)
+                continue
+            shard_names = ([p.name for p in targets]
+                           if cand.name == "manifest.json" else None)
+            if _proves_rebuildable(obj, shard_names):
+                proof = cand
+                break
+        if proof is None:
+            print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：{d} 里没有可用的可重建"
+                  f"证明（meta.json 的 rebuild_cmd/source_ids/sources+text_fields，"
+                  f"或 prepare_pretrain_v2 的 manifest.json + 分片来源前缀），"
                   f"无法证明这份数据可重建", flush=True)
             return 0
-        try:
-            m = json.loads(meta.read_text(encoding="utf-8"))
-        except Exception as exc:                                # noqa: BLE001
-            print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：{meta} 读不了（{exc}）",
-                  flush=True)
-            return 0
-        if not _proves_rebuildable(m):
-            print(f"[gc] 拒绝删除阶段 {i}「{sp['name']}」：{meta} 里没有 "
-                  f"rebuild_cmd / source_ids，也没有 sources+text_fields；"
-                  f"无法证明这份数据可重建", flush=True)
-            return 0
-        targets = st.files()
         if hasattr(st, "close"):
             st.close()                 # 先松 mmap 句柄，否则 Windows 删不掉
         freed = 0
@@ -428,7 +547,7 @@ class StagePackedDataset(Dataset):
                 print(f"[gc] 删除 {p} 失败: {exc}", flush=True)
         self._cache.pop(i, None)
         print(f"[gc] 阶段 {i}「{sp['name']}」已回收 {freed / 1e9:.2f} GB 磁盘"
-              f"（{d}）", flush=True)
+              f"（{d}，证明 {proof.name}）", flush=True)
         return freed
 
     @property

@@ -104,3 +104,70 @@ def test_gc_refuses_a_protected_val_dir(tmp_path: Path):
     ds.set_stage(0)
     assert ds.gc_stage(0) == 0
     assert list(out.glob("shard_*.npy"))
+
+
+# ------------------------------------------------- legacy prepare_pretrain_v2
+def _legacy_manifest_dir(tmp_path: Path, extra_shard: bool = False) -> Path:
+    """按 ``prepare_pretrain_v2.py`` 的真实布局造目录：shards + manifest.json。
+
+    那个产线不写 meta.json；manifest 里每个来源带 runs（tokens/docs/skip_docs）
+    与 next_skip_docs。
+    """
+    import numpy as np
+    d = tmp_path / "pretrain_v2"
+    d.mkdir()
+    rng = np.random.default_rng(0)
+    for name, n in (("chinese_fineweb_edu_v2_00000.npy", 64),
+                    ("chinese_fineweb_edu_v2_00001.npy", 48),
+                    ("fineweb_edu_00000.npy", 32)):
+        arr = rng.integers(3, 20000, size=(SEQ + 1) * n, dtype=np.int16)
+        arr[::16] = 2
+        np.save(d / name, arr)
+    val = rng.integers(3, 20000, size=(SEQ + 1) * 4, dtype=np.int16)
+    np.save(d / "fineweb_edu_val.npy", val)
+    if extra_shard:
+        arr = rng.integers(3, 20000, size=(SEQ + 1) * 8, dtype=np.int16)
+        arr[::16] = 2
+        np.save(d / "unregistered_source_00000.npy", arr)
+    (d / "manifest.json").write_text(json.dumps({
+        "chinese_fineweb_edu_v2": {"runs": [{"tokens": 112, "docs": 4,
+                                            "skip_docs": 0, "config": None,
+                                            "sec": 1.0}],
+                                   "next_skip_docs": 4},
+        "fineweb_edu": {"runs": [{"tokens": 32, "docs": 2, "skip_docs": 0,
+                                  "config": "sample-100BT", "sec": 1.0}],
+                        "next_skip_docs": 2},
+    }), encoding="utf-8")
+    return d
+
+
+def test_gc_accepts_the_legacy_pretrain_manifest(tmp_path: Path):
+    """P0-6 残留：真实 pretrain_v2 只有 manifest.json，GC 必须能释放磁盘。"""
+    d = _legacy_manifest_dir(tmp_path)
+    ds = StagePackedDataset([{"name": "pretrain", "data_dir": str(d), "mode": "flat"}], SEQ)
+    ds.set_stage(0)
+    freed = ds.gc_stage(0)
+    assert freed > 0, "真实旧产线（manifest.json）仍然删不掉 —— P0-6 没有闭环"
+    remaining = sorted(p.name for p in d.glob("*.npy"))
+    assert remaining == ["fineweb_edu_val.npy"], f"val 分片必须保留，实际剩 {remaining}"
+    assert (d / "manifest.json").exists(), "证明文件本身不该被删"
+
+
+def test_gc_refuses_a_shard_the_manifest_does_not_cover(tmp_path: Path):
+    """manifest 证明的是“这些来源可重建”，目录里混进来的无主分片不能一起删。"""
+    d = _legacy_manifest_dir(tmp_path, extra_shard=True)
+    ds = StagePackedDataset([{"name": "pretrain", "data_dir": str(d), "mode": "flat"}], SEQ)
+    ds.set_stage(0)
+    assert ds.gc_stage(0) == 0, "有分片对不上 manifest 来源时仍删除了数据"
+    assert (d / "unregistered_source_00000.npy").exists()
+
+
+def test_proves_rebuildable_rejects_incomplete_manifests():
+    """形状不对的 manifest 不是证明；不能因为叫 manifest.json 就放行。"""
+    assert not _proves_rebuildable({"chinese": {"runs": []}})
+    assert not _proves_rebuildable({"chinese": {"runs": [{"tokens": 0,
+                                                          "skip_docs": 0}]}})
+    assert not _proves_rebuildable({"chinese": {"runs": [{"tokens": 5}]}})
+    assert not _proves_rebuildable({"chinese": "not a dict"})
+    assert _proves_rebuildable({"chinese": {"runs": [{"tokens": 5,
+                                                      "skip_docs": 0}]}})

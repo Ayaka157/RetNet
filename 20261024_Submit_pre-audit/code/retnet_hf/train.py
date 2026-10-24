@@ -202,14 +202,34 @@ DEFAULT_MIN_LIVE_RATIO = 0.95
 LIVE_BASELINE_TOL = 0.02
 
 
-def read_live_baseline(*dirs) -> float | None:
-    """读取某个历史 run 记录下来的活参数比例；没有记录就返回 None。
+def live_baseline_dirs(model_dir, output_dir, resume: bool) -> list[Path]:
+    """基线应该从哪些目录读（P0-2 的第二半）。
 
-    优先读 ``ratio_min``（历史最低），而不是最近一次的 ``ratio``：否则每轮
-    悄悄掉 1%（低于 2% 容差）都会被接受，然后把基线重设到更低的位置，
-    连续几十轮就等于没有守卫。
+    ``output_dir`` 里的 ``live_params.json`` 属于**上一次** run，只有
+    ``--resume`` 才代表“接着同一个输出目录继续”。全新一轮如果复用了同一个
+    输出目录，读到的是历史 run 的基线，会让一个初始化坏掉的新模型在 2% 容差
+    内被误放行。因此：``model_dir``（检查点自带的记录）总是可信，
+    ``output_dir`` 只在 resume 时加入。
+    """
+    dirs = [Path(model_dir)]
+    if resume:
+        dirs.append(Path(output_dir))
+    return dirs
+
+
+def read_live_baseline(*dirs) -> float | None:
+    """读取历史 run 记录的比较基线；没有记录就返回 None。
+
+    2026-10-24（P0-2）：旧实现优先读 ``ratio_min``，而 ``ratio_min`` 是
+    “历史最低值”，于是每一轮被放行的 1.9% 侵蚀都会把它再压低 1.9% ——
+    12 轮之后 0.330 一路降到 0.102，守卫全程放行。现在比较基线是独立的
+    ``ratio_ref``：它只升不降（见 ``write_live_baseline``），``ratio_min``
+    仅保留作趋势展示。旧文件没有 ``ratio_ref``，退回读最后一次实测的
+    ``ratio``（最多再放行一次 2% 的下降，下一次写入就把 ref 固定住）；
+    不再读 ``ratio_min``。
     """
     import json
+    best = None
     for d in dirs:
         if d is None:
             continue
@@ -218,27 +238,60 @@ def read_live_baseline(*dirs) -> float | None:
             continue
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-            ratio = float(data.get("ratio_min", data["ratio"]))
+            key = "ratio_ref" if "ratio_ref" in data else "ratio"
+            ratio = float(data[key])
         except Exception:                                   # noqa: BLE001
             continue
         if 0.0 < ratio <= 1.0:
-            return ratio
-    return None
+            best = ratio if best is None else max(best, ratio)
+    return best
 
 
 def write_live_baseline(d, live: int, total: int, ratio: float,
                         previous: float | None = None) -> Path:
     """记录本次开训时的活参数比例，供下一次续训判断“有没有变得更死”。
 
-    ``ratio_min`` 保留历史最低值（含本次），这样缓慢侵蚀不会被“每次都重设
-    基线”抹掉；``ratio`` 仍记录本次实测值，便于看趋势。
+    2026-10-24（P0-2）：比较基线 ``ratio_ref`` 取
+    ``max(previous, 本次 ratio, 文件里已有的 ref)``，**只升不降**：
+
+    * 本次比例更高（生长/复活了一部分参数）-> 抬高基线是更严格的，
+      下一轮不允许从新高度退回去；
+    * 本次比例更低但仍在 2% 容差内被放行 -> 基线保持不动，容差是**累积**的。
+      若这里跟着下调，12 轮 × −1.9% 会把 0.330 洗成 0.102，正是报告复现的
+      缺陷。
+
+    ``ratio`` / ``ratio_min`` 仍然记录，只是用于看趋势，不参与判定。
+    ``d`` 里已有的 ``ratio_ref`` 也会被读入，防止调用方忘记传 ``previous``
+    时把基线悄悄降下去。
     """
     import json
     p = Path(d) / LIVE_PARAMS_FILE
+    old = {}
+    if p.is_file():
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                old = loaded
+        except Exception:                                   # noqa: BLE001
+            old = {}
+    refs = [float(ratio)]
+    if previous is not None:
+        refs.append(float(previous))
+    if "ratio_ref" in old:
+        try:
+            refs.append(float(old["ratio_ref"]))
+        except (TypeError, ValueError):
+            pass
+    ref = max(refs)
+    prev_min = float(ratio)
+    try:
+        prev_min = min(prev_min, float(old.get("ratio_min", ratio)))
+    except (TypeError, ValueError):
+        pass
     p.parent.mkdir(parents=True, exist_ok=True)
-    prev_min = ratio if previous is None else min(float(previous), ratio)
     p.write_text(json.dumps({"live": int(live), "total": int(total),
                              "ratio": float(ratio),
+                             "ratio_ref": float(ref),
                              "ratio_min": float(prev_min),
                              "written_at": __import__("time").strftime(
                                  "%Y-%m-%d %H:%M:%S")},
@@ -265,6 +318,10 @@ def check_live_ratio(ratio: float, threshold: float = DEFAULT_MIN_LIVE_RATIO,
     3. 有历史基线且 ``ratio >= baseline - tol`` -> 通过（续训自己导出的检查点，
        比例本来就不该是 100%；只要没有变得更死就行）；
     4. 其余 -> 拒绝，并给出两条出路。
+
+    第 3 条的 ``baseline`` 必须是**不随本轮下降**的参考值（``ratio_ref``）。
+    如果拿“历史最低”当基线，每一轮放行的 1.9% 侵蚀都会把基线再压低，
+    2% 容差就变成无限次放行；这条正是 P0-2 的残留缺陷。
     """
     if ratio >= threshold:
         return True, f"活参数比例 {ratio * 100:.2f}% >= 阈值 {threshold * 100:.0f}%"
@@ -280,7 +337,8 @@ def check_live_ratio(ratio: float, threshold: float = DEFAULT_MIN_LIVE_RATIO,
         f"活参数比例 {ratio * 100:.2f}% < 阈值 {threshold * 100:.0f}%。\n"
         f"  如果这是**新模型**：说明生长/初始化坏了（docs/00 E01–E08），先修再训。\n"
         f"  如果这是**有意剪枝/生长过的检查点**：加 --allow_dead_params 显式放行，\n"
-        f"  或先跑一次带该开关的训练，把 {LIVE_PARAMS_FILE} 写进输出目录当基线。")
+        f"  或先跑一次带该开关的训练，把 {LIVE_PARAMS_FILE} 的 ratio_ref 写进输出目录当基线\n"
+        f"  （已有基线时，本轮更低不会自动把基线下调）。")
 
 
 #: 梯度覆盖检查的默认阈值：死参数（无梯度或梯度恒零）占总参数元素的比例。
@@ -292,6 +350,13 @@ def classify_dead_grad_params(names, seen_max: dict) -> list[str]:
     return [n for n in names if not seen_max.get(n)]
 
 
+#: 梯度天然稀疏的参数（按“有没有拿到过非零梯度”计，不按元素计）。
+#: ``embedding.weight`` 只有 batch 里出现过的 token 行有梯度；把没出现的行算成
+#: “死元素”会让任何健康模型都超过 2% 阈值。绑定输出头（tie_weights）共用同一个
+#: 张量，所以这里只需列 embedding。
+SPARSE_GRAD_PARAMS = ("embedding.weight",)
+
+
 class GradCoverageCallback(TrainerCallback):
     """第 ``check_step`` 步之后做一次梯度覆盖检查（E07）。
 
@@ -299,10 +364,28 @@ class GradCoverageCallback(TrainerCallback):
     **不是**“梯度是否恒为零”。一个全零梯度的参数在它看来是“用到了”，于是
     v21 那 338M 个死参数一路静默跑完。
 
+    2026-10-24（P0-4）：旧实现记录每个参数 ``grad.abs().max()``，只把“整个
+    参数恒为零梯度”算死。一个张量只要有**一个**元素拿到梯度就算活，于是被
+    零掉的整行/整列完全不可见（报告 probe：剪枝生长模型只报 0.14%，且只有
+    ``gamma_new/beta_new``）。现在按**元素**统计：
+
+    * 每个参数记“在某一微批里最多有多少元素拿到过非零梯度”（反向钩子）；
+    * 死元素 = ``numel - 该最大值``；
+    * 每个参数自己的**零权重元素**是 E08 已经统计过的已知死质量，从该参数的
+      死元素里扣掉，得到“无法解释的死元素”：权重非零、却没有任何信号。
+      逐参数相减而不是全局相减——否则一个 67% 全零的模型可以用零质量把
+      另一层新冻住的梯度盖住；
+    * ``embedding.weight`` 的梯度天然稀疏，只按参数级判活（见
+      ``SPARSE_GRAD_PARAMS``），否则健康模型会被词表里没出现的 token 行误伤。
+
+    因此对 v21 这种 67% 零权重的检查点，检查**不会**因为已知零质量停机；
+    它会停机当且仅当“非零权重的参数没有梯度”、且这部分超过 ``--dead_grad_tol``
+    （默认 2%）。
+
     为什么用 ``register_hook`` 而不是在 ``on_step_end`` 里读 ``p.grad``：
     HF 的顺序是 ``optimizer.step()`` -> ``scheduler.step()`` -> ``zero_grad()``，
     而 ``zero_grad(set_to_none=True)`` 会在回调之前把梯度清成 None。
-    在反向时记录每个参数 ``grad.abs().max()`` 的最大值，才不受清零影响。
+    在反向时记录，才不受清零影响。
     """
 
     def __init__(self, model, tol: float = DEFAULT_DEAD_GRAD_TOL,
@@ -310,24 +393,41 @@ class GradCoverageCallback(TrainerCallback):
         self.model = model
         self.tol = float(tol)
         self.check_step = int(check_step)
-        self._seen: dict[str, float] = {}
         self._numel: dict[str, int] = {}
+        self._zero_numel: dict[str, int] = {}
+        self._seen_nz: dict[str, int] = {}
+        self._sparse: set[str] = set()
         self._handles = []
         self._done = False
         for name, p in model.named_parameters():
-            self._numel[name] = int(p.numel())
+            n = int(p.numel())
+            self._numel[name] = n
+            # 已知死质量：权重本身就是精确 0 的元素数（逐参数保存，见 on_step_end）。
+            with torch.no_grad():
+                self._zero_numel[name] = int((p == 0).sum())
+            if any(name.endswith(s) for s in SPARSE_GRAD_PARAMS):
+                self._sparse.add(name)
             # requires_grad=False 的参数注册 hook 会直接抛 RuntimeError；
-            # 它们本来就不会有梯度，留在 _numel 里就会被判为死参数。
+            # 它们本来就不会有梯度，留在 _numel 里就会被判为死元素。
             if p.requires_grad:
                 self._handles.append(p.register_hook(self._make_hook(name)))
+            else:
+                self._seen_nz[name] = 0
 
     def _make_hook(self, name: str):
         def _hook(grad):
             if grad is None:
                 return grad
-            v = float(grad.detach().abs().max()) if grad.numel() else 0.0
-            prev = self._seen.get(name)
-            self._seen[name] = v if prev is None else max(prev, v)
+            if name in self._sparse:
+                # 参数级：任意一行拿到梯度就算这个参数活着。
+                if bool((grad != 0).any()):
+                    self._seen_nz[name] = self._numel[name]
+                return grad
+            nz = int((grad != 0).sum())
+            # 梯度累积下每个微批都会触发；取覆盖最大的那一批，保守估计死元素
+            # （宁可多报，也不把真实的死行/死列漏掉）。
+            if nz > self._seen_nz.get(name, 0):
+                self._seen_nz[name] = nz
             return grad
         return _hook
 
@@ -340,38 +440,61 @@ class GradCoverageCallback(TrainerCallback):
         self._handles = []
 
     def check_now(self, global_step: int = 1) -> list[str]:
-        """立即汇总并返回死参数（供测试直接调用，不必起 Trainer）。"""
+        """摘钩子并返回**完全**拿不到梯度的参数名（供测试直接调用）。"""
         self._done = True
         self._remove_hooks()
-        return classify_dead_grad_params(list(self._numel), self._seen)
+        return classify_dead_grad_params(
+            list(self._numel), {n: self._seen_nz.get(n, 0) for n in self._numel})
+
+    def dead_stats(self) -> tuple[int, int, float, int]:
+        """返回 ``(无法解释的死元素, 总元素, 无法解释的占比, 死元素总数)``。
+
+        “无法解释”= 该参数的死元素里，超过它自身零权重元素的那一部分。
+        零权重元素由 E08 的活参数比例负责；E07 只对“权重非零却没有信号”停机。
+        """
+        total = max(1, sum(self._numel.values()))
+        dead_total = 0
+        unexplained = 0
+        for name, numel in self._numel.items():
+            dead = numel - self._seen_nz.get(name, 0)
+            if dead <= 0:
+                continue
+            dead_total += dead
+            unexplained += max(0, dead - self._zero_numel.get(name, 0))
+        return unexplained, total, unexplained / total, dead_total
 
     def on_step_end(self, args, state, control, **kw):
         if self._done or int(getattr(state, "global_step", 0)) < self.check_step:
             return control
-        dead = self.check_now()
-        total = max(1, sum(self._numel.values()))
-        dead_numel = sum(self._numel[n] for n in dead)
-        frac = dead_numel / total
+        step = int(getattr(state, "global_step", 0))
+        self.check_now()
+        unexplained, total, frac, dead_total = self.dead_stats()
         if not getattr(state, "is_world_process_zero", True):
             return control
-        step = int(getattr(state, "global_step", 0))
-        if dead:
-            print(f"[grad] step {step}：{len(dead)}/{len(self._numel)} 个参数"
-                  f"（{dead_numel:,}/{total:,} 元素 = {frac * 100:.2f}%）"
-                  f"没有任何非零梯度：", flush=True)
-            for name in dead[:12]:
-                print(f"[grad]    {name}", flush=True)
-            if len(dead) > 12:
-                print(f"[grad]    ... 还有 {len(dead) - 12} 个", flush=True)
+        known = dead_total - unexplained
+        if dead_total:
+            print(f"[grad] step {step}：{dead_total:,}/{total:,} 个元素没有非零梯度"
+                  f"（{dead_total / total * 100:.2f}%）；其中 {known:,} 个是权重本身为 0 "
+                  f"的已知死质量（E08 已统计），无法解释的 {unexplained:,} 个 = "
+                  f"{frac * 100:.2f}%：", flush=True)
+            detail = sorted(((self._numel[n] - self._seen_nz.get(n, 0), n)
+                             for n in self._numel
+                             if self._numel[n] > self._seen_nz.get(n, 0)),
+                            reverse=True)
+            for dead, name in detail[:12]:
+                print(f"[grad]    {name}  dead_elements={dead:,}", flush=True)
+            if len(detail) > 12:
+                print(f"[grad]    ... 还有 {len(detail) - 12} 个", flush=True)
         else:
             print(f"[grad] step {step}：{len(self._numel)} 个参数全部拿到非零梯度",
                   flush=True)
         if frac > self.tol:
             raise SystemExit(
-                f"[grad] 死参数占比 {frac * 100:.2f}% 超过阈值 {self.tol * 100:.2f}%："
-                f"模型里有参数从第 1 步起就没有信号，训练多少步都不会变"
-                f"（docs/00 E07/E08）。先修生长/初始化；确认是有意冻结再提高 "
-                f"--dead_grad_tol。")
+                f"[grad] 无法解释的死梯度元素占比 {frac * 100:.2f}% 超过阈值 "
+                f"{self.tol * 100:.2f}%：这些元素所在的权重并非精确 0，却从第 1 步起"
+                f"就没有信号，训练多少步都不会变（docs/00 E07）。零权重本身是 E08 "
+                f"的已知死质量，不计入这个比例；先修生长/初始化接线，确认是有意冻结"
+                f"再提高 --dead_grad_tol。")
         return control
 
 
@@ -506,8 +629,15 @@ def _preflight(model, args, baseline: float | None = None) -> None:
         g = torch.cat(gammas)
         print(f"[preflight] gamma n={g.numel()} min={g.min():.4f} "
               f"p50={g.median():.4f} max={g.max():.4f}", flush=True)
-        if float(g.min()) <= 0.0:
-            raise SystemExit("[preflight] gamma 里有 <=0 的值：log(0) 会让整层 NaN。")
+        # 2026-10-24（数学审计 F6）：gamma 是衰减率，定义域是 (0, 1]。
+        # <=0 让 log(0) 变成 NaN；>1 让 D_nm = γ^{n-m} 随距离**增长**，
+        # 长序列的并行掩码与闭式扫描 T 都会溢出。旧实现只挡了前者。
+        if float(g.min()) <= 0.0 or float(g.max()) > 1.0:
+            raise SystemExit(
+                f"[preflight] gamma 越界：min={g.min():.6f} max={g.max():.6f}。"
+                f"gamma 必须落在 (0, 1]：<=0 会让 log(0) 变成 NaN，>1 会让衰减项"
+                f"随距离增长、闭式扫描溢出（数学审计 F6）。检查是否被 weight "
+                f"decay 压成 0，或加载了不兼容的检查点。")
     else:
         print("[preflight] ⚠️ 没找到任何 msr.gamma（参数或 buffer），gamma 检查跳过",
               flush=True)
@@ -604,8 +734,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "docs/02 的 rescue 计划从 33%% 活参数的 v21_export 起步，"
                          "必须带这个开关；日志仍会打印比例。")
     ap.add_argument("--dead_grad_tol", type=float, default=0.02,
-                    help="第 1 步梯度覆盖检查的阈值：死参数元素占比超过它就停机"
-                         "（docs/00 E07）。设为 1.0 可只观察不停机。")
+                    help="第 1 步梯度覆盖检查的阈值：**无法解释**的死梯度元素占比超过"
+                         "它就停机（docs/00 E07）。权重本身为 0 的元素是 E08 的已知死"
+                         "质量，不计入；按元素而不是按参数统计。设为 1.0 可只观察不停机。")
     ap.add_argument("--ddp_find_unused_parameters", action="store_true",
                     help="多卡 DDP 时允许存在未被使用的参数。本模型的 growth 张量里有一批"
                          "gamma=0 的仿射项，先试默认 False；报 unused parameter 时加这个开关")
@@ -646,9 +777,11 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
     n_params = sum(p.numel() for p in model.parameters())
     print(f"loaded model from {model_dir} (params={n_params / 1e6:.2f}M)", flush=True)
-    # 基线来自源检查点目录或输出目录里上一次成功开训写下的 live_params.json。
-    # 续训自己导出的、已被剪枝/生长的检查点时，比例天然不是 100%，不能按新模型判。
-    baseline = read_live_baseline(model_dir, Path(args.output_dir))
+    # 基线来自源检查点目录，以及（仅 --resume 时）输出目录里上一次成功开训
+    # 写下的 live_params.json。全新一轮不读输出目录：复用一个旧输出目录时，
+    # 残留的基线会让一个初始化坏掉的新模型在 2% 容差内被误放行（P0-2）。
+    baseline = read_live_baseline(*live_baseline_dirs(
+        model_dir, args.output_dir, bool(args.resume)))
     _preflight(model, args, baseline)
 
     # ---- 数据集：计划模式走多阶段可切换数据集，否则走原来的单文件 ----
