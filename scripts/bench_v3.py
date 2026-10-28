@@ -14,7 +14,7 @@
     python scripts/bench_v3.py --models "rp=checkpoints/retnet_272m_rp" ^
         --temperature 0 --seeds 42 --out logs/bench_v3_greedy
 
-Differences from ``scripts/bench_v2.py`` are structural, not cosmetic:
+Differences from ``scripts/bench_v2.py`` (archived) are structural, not cosmetic:
 
 * the battery is **data** (``bench/data/bench_v3.jsonl``, hashed) rather than
   Python closures, so items can be authored, diffed and audited in bulk;

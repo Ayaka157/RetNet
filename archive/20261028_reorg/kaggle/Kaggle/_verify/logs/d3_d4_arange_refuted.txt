@@ -1,0 +1,61 @@
+==============================================================================
+[D3/D4  dtype-less torch.arange in _decay_mask / _parallel_final_state]
+command : python repro_d34.py
+cwd     : E:\Workspaces\RetNet\Kaggle\_verify
+python  : 3.13.7  torch=2.10.0+cu128
+notebook: 202610011026.ipynb sha256=39c42904d3ddaf85feceb815
+cell4   : 202610011026.ipynb::cell4 (lines=992) sha256=0988426a50978413b501373e
+          source read straight from the .ipynb JSON, executed UNMODIFIED
+==============================================================================
+
+--- source under test (cell 4 of the notebook) --------------------------------
+   147:     def _decay_mask(self, length, device, dtype):
+   148:         idx = torch.arange(length, device=device)
+   149:         delta = idx[:, None] - idx[None, :]
+   150:         causal = delta >= 0
+   151:         exp = delta.masked_fill(~causal, 0).to(torch.float32)
+   166:     def _parallel_final_state(self, k, v, state):
+   167:         bsz, _, tgt_len, key_dim = k.shape
+   168:         idx = torch.arange(tgt_len, device=k.device)
+   169:         gamma32 = self.gamma.to(device=k.device, dtype=torch.float32)
+   170:         weights = (gamma32[:, None] ** (tgt_len - 1 - idx).to(torch.float32)).to(k.dtype)
+   171:         new_state = torch.einsum("bhtk,bhtv,ht->bhkv", k, v, weights)
+
+--- part 1: what dtype does the bare expression produce? ----------------------
+  torch.arange(8)                                     -> torch.int64      INT-EXACT
+  torch.arange(8, device='cpu')                       -> torch.int64      INT-EXACT
+  torch.arange(8192, device='cpu')                    -> torch.int64      INT-EXACT
+  torch.arange(0, 8, dtype=torch.bfloat16)            -> torch.bfloat16   bf16-poisoned=torch.bfloat16
+  torch.arange(0.0, 8.0)                              -> torch.bfloat16   bf16-poisoned=torch.bfloat16
+  torch.zeros(4)                                      -> torch.bfloat16   bf16-poisoned=torch.bfloat16
+  torch.tensor(1.0)                                   -> torch.bfloat16   bf16-poisoned=torch.bfloat16
+
+  line 148 exactly: idx dtype = torch.int64  (int64: every integer <= 2^63 exact)
+  max |delta_notebook - delta_int64| over an 8192x8192 pair matrix = 0
+  identical to the explicit-int64 result: True
+  first 6 entries of row 1000 (notebook): [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+
+--- part 2: real _decay_mask output vs an explicit-fp32-index reference -------
+  length=  256  bitwise identical to fp32-index reference: True   max abs mask diff = 0.000e+00
+  length=  512  bitwise identical to fp32-index reference: True   max abs mask diff = 0.000e+00
+  length= 1024  bitwise identical to fp32-index reference: True   max abs mask diff = 0.000e+00
+  length= 4096  bitwise identical to fp32-index reference: True   max abs mask diff = 0.000e+00
+  (_decay_mask is only reached in mode='parallel'; cell 5/train use
+   model_mode='chunkwise', where the chunk mask uses an explicit fp32
+   arange at line 218)
+
+--- part 3: real _parallel_final_state output vs fp32-index reference ---------
+  tgt_len=  256  bitwise identical to fp32-index reference: True   max abs state diff = 0.000e+00
+  tgt_len=  512  bitwise identical to fp32-index reference: True   max abs state diff = 0.000e+00
+  tgt_len= 1024  bitwise identical to fp32-index reference: True   max abs state diff = 0.000e+00
+  tgt_len= 4096  bitwise identical to fp32-index reference: True   max abs state diff = 0.000e+00
+
+--- verdict -------------------------------------------------------------------
+  D3 = REFUTED BY EXECUTION.
+  D4 = REFUTED BY EXECUTION.
+  Reason: torch.arange() with integer bounds and no dtype returns
+  torch.int64, NOT the default float dtype.  torch.set_default_dtype()
+  only affects *floating* default dtype inference, so lines 148/168 were
+  never poisoned; cell 4's explicit fp32 cast at line 151 / 170 is exact.
+  The 2026-09-09 'fix' for these two lines was a no-op change (harmless,
+  but its revert is NOT a regression).

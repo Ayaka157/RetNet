@@ -1,0 +1,18 @@
+2026-10-28T01:08:08+08:00 [base] start
+2026-10-28T01:08:08+08:00 [base] retnet_500m_repair_heldout dev all exit=2 :: longctx_eval.py: error: 至少选一个: --criterion / --bypos / --needle / --ctx
+2026-10-28T01:08:08+08:00 [base] base_g16k dev all exit=2 :: longctx_eval.py: error: 至少选一个: --criterion / --bypos / --needle / --ctx
+2026-10-28T01:08:12+08:00 [base] 32k zero-shot exit=1 :: NameError: name '_ce_from_logits' is not defined
+2026-10-28T01:08:29+08:00 [base] chat-val C-end: {"tag": "g1_cend_chatval", "model": "checkpoints/retnet_500m_repair_heldout", "chat_val": 3.106365, "windows": 833, "tokens": 1705984, "seconds": 13.1, "metric": "plain_ce"}
+2026-10-28T01:08:46+08:00 [base] chat-val base: {"tag": "g1_base_chatval", "model": "checkpoints/longctx/base_g16k", "chat_val": 3.140192, "windows": 833, "tokens": 1705984, "seconds": 13.1, "metric": "plain_ce"}
+2026-10-28T01:08:46+08:00 [base] BASELINE DONE
+2026-10-28T01:09:43+08:00 [base] start (corrected flags)
+2026-10-28T01:14:16+08:00 [base] retnet_500m_repair_heldout dev exit=0 :: [eval] g1_retnet_500m_repair_heldout_dev: done in 270.9s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl
+2026-10-28T01:18:48+08:00 [base] retnet_500m_repair_heldout eval exit=0 :: [eval] g1_retnet_500m_repair_heldout_eval: done in 270.0s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl
+2026-10-28T01:21:38+08:00 [base] base_g16k dev exit=1 :: Check your internet connection or see how to run the library in offline mode at 'https://huggingface.co/docs/transformers/installation#offline-mode'.
+2026-10-28T01:21:50+08:00 [base] base_g16k eval exit=143 :: 
+2026-10-28T01:22:13+08:00 [base] 32k zero-shot exit=0 :: [eval] g1_base_g16k_32k: done in 21.4s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl
+2026-10-28T01:22:13+08:00 [base] BASELINE DONE
+2026-10-28T01:26:37+08:00 [base] base_g16k dev exit=0 :: [eval] g1_base_g16k_dev: done in 278.4s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl
+2026-10-28T01:31:09+08:00 [base] base_g16k eval exit=0 :: [eval] g1_base_g16k_eval: done in 270.1s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl
+2026-10-28T01:31:26+08:00 [base] 32k zero-shot exit=0 :: [eval] g1_base_g16k_32k: done in 15.0s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl
+2026-10-28T01:31:26+08:00 [base] BASELINE REMAINDER DONE

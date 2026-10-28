@@ -16,8 +16,10 @@ SCRUB_NOTES.local.md
 # ============================================================
 # 权重与语料（GB 级，走 Hugging Face 而不是 Git）
 # ============================================================
-checkpoints/
-data_cache/
+/checkpoints/*
+!/checkpoints/README.md
+/data_cache/*
+!/data_cache/README.md
 hf_cache/
 research/tokenizer/out/
 *.safetensors
@@ -30,12 +32,14 @@ research/tokenizer/out/
 # ============================================================
 # 运行产物
 # ============================================================
-logs/
+/logs/*
+!/logs/README.md
 *.dmp
 *.pyc
 __pycache__/
 .venv/
 venv/
+.pytest_cache/
 .regress/
 Kaggle/_audit/
 
@@ -87,3 +91,20 @@ desktop.ini
 # 放在 archive/ 下便于定位，但必须保持未跟踪。
 # ============================================================
 /archive/logs_scratch/
+
+
+
+# ============================================================
+# reorg-20261028: bulk archive material (GB-scale runtime artefacts).
+# They stay on disk (documented in archive/20261028_reorg/INDEX.md) but
+# do not enter the repository; small evidence in the same buckets does.
+# ============================================================
+/archive/20261028_reorg/logs_legacy/
+/archive/20261028_reorg/data_legacy/
+/archive/20261028_reorg/checkpoints_legacy/
+/archive/20261028_reorg/private/
+/archive/20261028_recover/downloaded/
+/archive/20261028_recover/extracted/
+/archive/20261028_recover/A/
+/archive/20261028_recover/B/
+/archive/20261028_reorg/research/

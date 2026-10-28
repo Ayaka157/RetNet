@@ -1,0 +1,57 @@
+==============================================================================
+[D5  torch.tensor(float('nan'), device=device) inherits bf16]
+command : python repro_d5.py
+cwd     : E:\Workspaces\RetNet\Kaggle\_verify
+python  : 3.13.7  torch=2.10.0+cu128
+notebook: 202610011026.ipynb sha256=39c42904d3ddaf85feceb815
+cell4   : 202610011026.ipynb::cell4 (lines=992) sha256=0988426a50978413b501373e
+          source read straight from the .ipynb JSON, executed UNMODIFIED
+==============================================================================
+
+--- source under test (cell 4 lines 726-753) ----------------------------------
+   726: @torch.no_grad()
+   727: def evaluate(model, loader, device, xm, xr):
+   728:     model.eval()
+   729:     total_loss = torch.zeros((), device=device, dtype=torch.float32)
+   743:     # DistributedSampler(drop_last=True) gives every worker the same number
+   744:     # of batches, so a sum/mean across replicas is deterministic.
+   745:     if batches == 0:
+   746:         mean_loss = torch.tensor(float("nan"), device=device)
+   747:     else:
+   748:         mean_loss = total_loss / batches
+   750:     mean_loss = xm.all_reduce(xm.REDUCE_SUM, mean_loss) / xr.world_size()
+   751:     xm.mark_step()
+   752:     model.train()
+   753:     return float(mean_loss.cpu())
+
+--- part 1: the exact expression, executed ------------------------------------
+  line 746 as written : dtype=torch.bfloat16   value=nan
+  with dtype=float32  : dtype=torch.float32    value=nan
+  torch.get_default_dtype() = torch.bfloat16
+  torch.tensor(float('nan')) is floating-point poisoned -> torch.bfloat16 (unlike torch.arange(4) -> torch.int64)
+
+--- part 2: does anything downstream observe the difference? ------------------
+  float(x.cpu())                         -> bf16:nan      fp32:nan      identical=True
+  x != x (NaN test)                      -> bf16:tensor(True) fp32:tensor(True) identical=True
+  torch.isnan(x)                         -> bf16:tensor(True) fp32:tensor(True) identical=True
+  x + 1.0                                -> bf16:nan      fp32:nan      identical=True
+  0.5 * x                                -> bf16:nan      fp32:nan      identical=True
+  x < float('inf') (save-gate compare)   -> bf16:tensor(False) fp32:tensor(False) identical=True
+
+--- part 3: the shim path used by evaluate() ----------------------------------
+  all_reduce(REDUCE_SUM, bf16 nan) -> dtype=torch.bfloat16 value=nan
+  float(...cpu()) -> nan
+
+--- part 4: how is it reachable? (batches == 0) -------------------------------
+  line 745 `if batches == 0:` is only reachable when the evaluation
+  DataLoader yields nothing.  With DistributedSampler(drop_last=True)
+  and 8 replicas this needs val rows/8 < per_device_batch, i.e. a
+  degenerate val split -- possible but not the normal path.
+  With a NON-empty loader line 748 (`total_loss / batches`) is used and
+  line 746 never executes at all.
+
+--- verdict -------------------------------------------------------------------
+  D5 = PROVEN AS A DTYPE DEFECT (bf16 vs fp32), NO OBSERVABLE BEHAVIOUR
+      DIFFERENCE -> LATENT / TYPE-CONSISTENCY ONLY.  NaN is NaN in
+      every dtype; float(), isnan(), comparisons and all_reduce all agree.
+  Downstream identical for bf16/fp32: tensor(True)

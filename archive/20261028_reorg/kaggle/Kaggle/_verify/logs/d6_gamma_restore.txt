@@ -1,0 +1,108 @@
+==============================================================================
+[D6  fp32 gamma restore: missing branch + irreversible bf16 value loss]
+command : python repro_d6.py
+cwd     : E:\Workspaces\RetNet\Kaggle\_verify
+python  : 3.13.7  torch=2.10.0+cu128
+notebook: 202610011026.ipynb sha256=39c42904d3ddaf85feceb815
+cell4   : 202610011026.ipynb::cell4 (lines=992) sha256=0988426a50978413b501373e
+          source read straight from the .ipynb JSON, executed UNMODIFIED
+==============================================================================
+
+--- source under test (cell 4 = 202610011026.ipynb::cell4) --------------------
+    83:         gamma = 1.0 - torch.pow(2.0, -5.0 - torch.arange(num_heads, dtype=torch.float32))
+    84:         # The decay gates live extremely close to 1.0 (up to 1 - 2**-20). bf16
+    90:         if config.use_gla:
+    91:             # GLA: 可学习逐头门控（初始值 = RetNet 固定公式，fp32 主权重，训练中自适应）
+    92:             self.gamma = nn.Parameter(gamma.clone())
+    93:         else:
+    94:             self.register_buffer("gamma", gamma.clone(), persistent=True)
+   834:     model.to(device=device, dtype=torch.bfloat16)
+   835:     # Manual mixed precision: restore the decay gates to fp32 master weights
+   836:     # (model.to(bfloat16) casts them too). bf16 resolves only ~2**-8 near 1.0,
+   837:     # which collapses 12/16 heads' decay to exactly 1.0 and quantizes away
+   838:     # gate learning -- this restore is what actually enables the GLA gate.
+   839:     for _block in model.blocks:
+   840:         _gate = _block.msr.gamma
+   841:         if isinstance(_gate, nn.Parameter):
+   842:             _gate.data = _gate.data.to(torch.float32)
+
+--- part 1: gate initialisation 1 - 2**(-5-i) -- the 'fresh run' scenario -----
+   bf16 has 8 significand bits: in [0.5,1) the spacing is 2**-8, so any
+   value within 2**-9 below 1.0 rounds to 1.0 (ties-to-even).
+
+   i   gamma(fp32)             gamma(bf16)   ==1.0   gamma^64(fp32)        gamma_bf16^64
+   0   0.96875                0.96875      False   0.13108403247847505  0.13108403247847505
+   1   0.984375               0.984375     False   0.36498652424390743  0.36498652424390743
+   2   0.9921875              0.9921875    False   0.6053409914436964   0.6053409914436964
+   3   0.99609375             0.99609375   False   0.7784196093554429   0.7784196093554429
+   4   0.998046875            1.0          True    0.8823890420290224   1.0
+   5   0.9990234375           1.0          True    0.9393843759618122   1.0
+   6   0.99951171875          1.0          True    0.9692258374338335   1.0
+   7   0.999755859375         1.0          True    0.9844945589235827   1.0
+   8   0.9998779296875        1.0          True    0.9922174650954677   1.0
+   9   0.99993896484375       1.0          True    0.9961012507207561   1.0
+  10   0.999969482421875      1.0          True    0.9980487513626992   1.0
+  11   0.9999847412109375     1.0          True    0.9990239067385918   1.0
+  12   0.9999923706054688     1.0          True    0.999511836078144    1.0
+  13   0.9999961853027344     1.0          True    0.9997558887093484   1.0
+  14   0.9999980926513672     1.0          True    0.9998779370213762   1.0
+  15   0.9999990463256836     1.0          True    0.9999389666772552   1.0
+
+   heads collapsing to exactly 1.0 at init: 12/16 -> [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+   chunk_decay for those heads = gamma**64 = tensor(1.)   (= no cross-chunk decay: state is never forgotten)
+
+--- part 2: the SHIPPED checkpoint's actual gate values -----------------------
+   (20, 16) = 20 layers x 16 heads, dtype fp32; config use_gla=True
+   blk0 values: [0.7864892, 0.8747219, 0.9167729, 0.9408076, 0.9434228, 0.9371837, 0.9490138, 0.9570402, 0.9477525, 0.93116, 0.9710608, 0.9922732, 0.8862733, 0.8862768, 0.8862786, 0.8862795]
+   equal to the init formula? False  -> the checkpoint carries TRAINED gates (max value 0.9922732)
+   heads == exactly 1.0 after a bf16 cast: 1/320   -> the 12/16 collapse does NOT happen with these values
+   bf16 rounding error: max rel 3.860e-03, mean rel 1.025e-03, max abs 3.906e-03
+   distinct fp32 values in block 0: 16/16, distinct after bf16: 12/16
+   block0 heads 12..15 fp32 : [0.8862733, 0.8862768, 0.8862786, 0.8862795]
+   block0 heads 12..15 bf16 : [0.88671875, 0.88671875, 0.88671875, 0.88671875]
+   -> 4 distinct gates merge into ONE value (head-wise gate diversity lost)
+   relative error of chunk_decay = gamma**64 after the bf16 cast: max 2.797e-01
+
+--- part 3: the notebook's OWN code path (from_pretrained -> .to(bfloat16) -> lines 839-842) 
+
+  [init-formula gates] 1) after from_pretrained (default dtype=torch.bfloat16)
+        gamma dtype=torch.float32  Parameter=True  #==1.0: 0/16
+     2) after model.to(device=device, dtype=torch.bfloat16): gamma dtype=torch.bfloat16  #==1.0: 12/16
+     3) after the notebook restore loop: gamma dtype=torch.float32  #==1.0: 12/16
+        values bitwise equal to the pre-.to() fp32 master? False
+        values bitwise equal to the exact input gamma?       False
+        max |gamma_after - gamma_input| = 1.953e-03
+        => restore fixes the DTYPE only; 12 heads are 1.0 forever.
+
+  [shipped-checkpoint gates] 1) after from_pretrained (default dtype=torch.bfloat16)
+        gamma dtype=torch.float32  Parameter=True  #==1.0: 0/16
+     2) after model.to(device=device, dtype=torch.bfloat16): gamma dtype=torch.bfloat16  #==1.0: 0/16
+     3) after the notebook restore loop: gamma dtype=torch.float32  #==1.0: 0/16
+        values bitwise equal to the pre-.to() fp32 master? False
+        values bitwise equal to the exact input gamma?       False
+        max |gamma_after - gamma_input| = 1.890e-03
+
+--- part 4: use_gla=False -> gamma is a persistent BUFFER, branch skipped -----
+  gamma dtype=torch.float32  isinstance(nn.Parameter)=False  persistent in state_dict=True
+  after model.to(bfloat16) + the notebook restore loop:
+    gamma dtype=torch.bfloat16 (NOT restored)  #==1.0: 12/16
+    gamma is an optimizer parameter? False   -> a use_gla=False gate can never be learned (it is a frozen bf16 buffer)
+
+--- part 5: numerical impact (chunkwise logits, seq_len=256) ------------------
+  ||logits(12 dead gates) - logits(exact fp32 gates)|| / ||exact|| = 0.0127
+  max |logit difference| = 0.026367
+  (12 of 16 heads lose all decay -> they attend uniformly over the whole
+   window instead of forgetting; the remaining 4 heads cannot compensate)
+
+--- verdict -------------------------------------------------------------------
+  D6(a) use_gla=False buffer branch never restored            = PROVEN
+        (real hole, NOT exercised by this checkpoint: config use_gla=true)
+  D6(b) the restore cannot recover the fp32 VALUES            = PROVEN
+        (bf16 cast of an fp32 master weight is irreversible; dtype fp32
+         afterwards is cosmetic)
+  D6(c) magnitude:
+        * init-formula gates  -> 12/16 heads pinned to 1.0
+        * SHIPPED checkpoint  -> 1/320 heads pinned to 1.0,
+          but quantized gates (max rel 3.86e-03) and 4 heads merged
+        => the briefing's '12 of 16 heads collapse' is correct ONLY for the
+           init formula, not for the shipped (already trained) gates.

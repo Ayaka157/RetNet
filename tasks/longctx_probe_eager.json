@@ -1,0 +1,30 @@
+{
+  "name": "longctx_probe_eager",
+  "model_dir": "checkpoints/longctx/base_g16k",
+  "output_dir": "checkpoints/longctx/probe_eager",
+  "plan": "tasks/plan_longctx_probe.json",
+  "nproc": 2,
+  "master_port": 29522,
+  "precision": "bf16",
+  "mode": "chunkwise",
+  "chunk_size": 128,
+  "batch_size": 2,
+  "grad_accum": 1,
+  "dataloader_workers": 0,
+  "optim": "adamw_bnb_8bit",
+  "grad_checkpoint": false,
+  "compile": false,
+  "compile_mode": "max-autotune-no-cudagraphs",
+  "fast_chunkwise": true,
+  "no_decay_1d": true,
+  "eval_batch_mult": 1,
+  "save_total_limit": 1,
+  "seed": 1234,
+  "resume": false,
+  "auto_restart_max": 0,
+  "restart_wait_min": 3,
+  "_comment": [
+    "§2.5 P0 step 1: 20 eager steps, --no-compile, RT16 eager rate + max_memory_allocated.",
+    "save_steps=eval_steps=1,000,000 sentinel: no checkpoint-* may appear (M4-B)."
+  ]
+}

@@ -1,165 +1,86 @@
 # CANONICAL — what is authoritative in this workspace
 
-Written 2026-10-24 as part of plan `reorg-20261024` (item T1.4).
-This file exists because authority in this repository was previously recoverable only
-by cross-reading `README.md`, `RUNBOOK.md` and a gitignored audit under `logs/`.
-Where something is still unknown it is marked **UNSURE** rather than guessed.
+Written 2026-10-28 for the single-mainline reorganisation ([`archive/20261028_reorg/PLAN.md`](archive/20261028_reorg/PLAN.md)).
 
----
+## 0. The one rule
 
-## 0. Development mainline
+**The working tree at the repository root, on branch `main`, is the mainline.** Every canonical
+artifact — code, configs, tests, docs, model checkpoints, data packs, logs — lives in the working
+tree at a path listed in §1 and §2. There is no second authoritative tree.
 
-Designated 2026-10-24. Two directories are the **mainline of record**:
+- **One version per part.** A part with two candidate directories is a bug, not a choice. Change goes
+  into the mainline path; the old version moves to `archive/`.
+- **History is evidence, not a reference.** The audited snapshots (`20261024_Submit_pre-audit/`,
+  `20261024_verification/`) and every relocated tree were moved under
+  `archive/20261028_reorg/` on 2026-10-28. They are read-only evidence; nothing runs from them, and
+  they are never edited to stay in sync. When a snapshot and the mainline disagree, **the mainline is
+  what executes**; the snapshot records what was audited on 2026-10-24.
+- **Canonical paths must not move.** `retnet/`, `retnet_hf/`, `scripts/`, `serve/`, `bench/`, `tasks/`,
+  `tests/`, `checkpoints/`, `data_cache/`, `logs/` keep their names. Future reorganisations may only add
+  to `archive/`, never relocate a canonical path again.
+- **Do not copy a snapshot (or archive copy) over the mainline.** Reconcile code changes through the
+  working tree; external evidence is for reference only.
 
-| Directory | Role |
-| --- | --- |
-| `20261024_Submit_pre-audit/` | The audited source tree: `code/` (retnet_hf, run_task, scripts, tests), `docs/` (six documents, English), `_audit_fixed/AUDIT_REPORT.md`, `FIX_LOG.md`, `verify.py`, `MANIFEST.sha256`. |
-| `20261024_verification/` | The independent audit reports that gate it: `VERIFICATION_REPORT.md` (the 26 findings) and `MATH_AND_THEORETICAL_CONSISTENCY_AUDIT.md` (the 04 document against the papers). |
+Git baseline: branch `main`; the last audit-era commit is `f378a1dc6dcddabbff8a9cbc04775c46cf3c0aeb`.
+The 2026-10-28 reorganisation itself is committed by the Lead after verification.
 
-Development continues from `20261024_Submit_pre-audit/code/`, and any change is expected to
-keep `python 20261024_Submit_pre-audit/verify.py` green. That gate was last run on
-2026-10-24 and passed all nine checks (A–I): 103 documented functions, 27 ids, consistent
-status tables in four places, and a complete 69-entry MANIFEST with zero hash mismatches.
+## 1. Canonical paths by part
 
-**These two directories are treated as immutable snapshots.** Their contents are deliberately
-not edited in place — the verification gate hashes all 69 files, so any edit would invalidate
-it. Corrections go into a new dated snapshot, not into this one.
+| Part | Canonical path | Version | Role |
+| --- | --- | --- | --- |
+| Core runtime | `retnet/` | runtime v2 | tokenizer, chat encoding, packing, flat/packed datasets, model math |
+| HF training stack | `retnet_hf/` | hf v2 | HF-format modeling, plan runner, train/eval hooks, fused-CE interlock, GLA kernel |
+| Training launcher | `run_task.py` | v2 | `python run_task.py --config tasks/<run>.json` |
+| Run configs | `tasks/` | v2 | one JSON per training plan/run (R1, R2, longctx, needle, probes) |
+| Chat encoder | `play_v2.py` | v2 | `encode_prompt_ids`, imported by `serve/` and tests |
+| Data + eval tooling | `scripts/` (+ `scripts/repair/`, `scripts/longctx/`) | tools v2 | data builders, criterion/by-position evaluators, repair and long-context pipelines |
+| Serve | `serve/` | serve v2 | FastAPI play service, port 8077, `/play/`, cloudflared tunnel |
+| Bench harness | `bench/` | bench v1 | frozen item bank, 44-predicate grading DSL, decoders, runner, analysis |
+| Tests | `tests/` | v2 | pytest suite for the mainline |
+| Docs | root `*.md` + `docs/` | docs v2 | current docs set; `docs/` flat except `archive/`, `latex/`, `paper/` |
+| Figures | `figures/` | docs v2 | the only figures directory in the repository |
 
-The rest of the repository remains the **working tree**: `retnet/`, `retnet_hf/`, `scripts/`,
-`tasks/`, `bench/`, `tests/`, `serve/` are what actually run, and they are not byte-identical
-to the snapshot. `config.json:auto_map` on Hugging Face still points at the working-tree
-module. When the two diverge, the snapshot is the reference for *what was audited*, and the
-working tree is the reference for *what executes*.
+## 2. Canonical models (`checkpoints/`)
 
----
+Only these model directories are canonical; everything else was moved to
+`archive/20261028_reorg/checkpoints_legacy/`.
 
-## 1. Current dataset
+| Directory | Version | Role | Key number |
+| --- | --- | --- | --- |
+| `checkpoints/retnet_500m_v21_export` | v21.0 | baseline for the repair round | criterion 3.5027 |
+| `checkpoints/retnet_500m_repair_heldout` | v21.1 | **headline** repaired model | criterion 2.4885; 100 % live params |
+| `checkpoints/retnet_500m_repair_chat` | v21.1-chat | **served** chat model | chat-val 2.2573 |
+| `checkpoints/longctx_16k` | v21.2 | long-context export | 2k 2.5524; 16k long-tail 2.5942; needle ≈ chance |
+| `checkpoints/needle_run` (optional) | pilot | retrieval pilot — not a release | needle 0.1402 vs null 0.1343 |
 
-| | |
-| --- | --- |
-| Path | `data_cache/chat_pack_v13/` |
-| Shape | `(269561, 2049)` int16 + `uint8` wcode |
-| Tokens | 552,330,489 |
-| Tokenizer | `data_cache/chat_pack_v13/bpe_tokenizer.json`, 20,000 vocab (md5 prefix `afcfce861f`) |
-| Built by | `scripts/build_chat_mix_v13.py` from `data_cache/chat_pack_v9` |
-| Why it is current | it is the only pack referenced by the live training path and the 0.5B run |
+`retnet_500m_repair_heldout` and `longctx_16k` also exist under
+`archive/20261028_longctx_pull/models/` as pulled evidence; the canonical copies are in
+`checkpoints/`. Exact per-version numbers and criteria: [`VERSIONS.md`](VERSIONS.md) §2,
+[`docs/RESULTS.md`](docs/RESULTS.md).
 
-**Do not confuse with** the eleven other `chat_pack_*` directories. They form a
-single lineage of re-packings, not eleven corpora. See `docs/21b_数据集盘点_20261017.md`.
+## 3. Canonical data (`data_cache/`)
 
-Retention classes: `ROOT` (raw corpora, never derivable here), `CURRENT`,
-`BUILD INPUT` (ancestor of a kept pack), `DERIVABLE` (archived), `SUPERSEDED`,
-`INCOMPATIBLE` (wrong tokenizer), `NO MASK / CORRUPT`.
+Canonical packs, their shapes and purposes are in [`docs/DATA.md`](docs/DATA.md). The set is:
+`chat_pack_v13`, `pretrain_v2`, `repair_main`, `repair_anneal`, `longctx`, `needle`, `val_pack`,
+`wikitext103_v16k`, `wikitext2`, `nonhf` (plus the inventory files `index.json`, `dataset_survey.json`,
+`INDEX.md`). All other packs are in `archive/20261028_reorg/data_legacy/`. `data_cache/` is gitignored
+and exists on disk only; rebuild recipes for skipped packs are in
+`archive/20261028_recover/RECIPES.md`.
 
-## 2. Current weights
+## 4. Canonical logs (`logs/`)
 
-Seven `model.safetensors` files exist under `checkpoints/`, each 1923.3 MB, and
-**all seven have distinct SHA-256 hashes**. There is no duplicate weight file and
-no de-duplication opportunity.
+`logs/longctx`, `logs/needle`, `logs/serve*`, `logs/play_state.json` and the small summary set in
+`logs/repair_v21/` (copied out of the 5.7 GB planner log tree) are canonical evidence. Every other
+per-run log directory is archived under `archive/20261028_reorg/logs_legacy/`. `logs/` is gitignored;
+the durable results are also written up in [`docs/RESULTS.md`](docs/RESULTS.md).
 
-| Checkpoint | Role |
-| --- | --- |
-| `checkpoints/retnet_500m_v15b_ep3/` | **serving default** (README serve command) |
-| `checkpoints/retnet_500m_v21_export/` | HF export of the v21 line |
-| `checkpoints/retnet_500m_v15b_ep2/` | epoch 2 leg |
-| `checkpoints/retnet_500m_v15b/` | epoch 1 leg, plus `checkpoint-67390/` with optimizer parts |
-| `checkpoints/retnet_500m/`, `probe_500m/` | earlier 500M runs, distinct |
+## 5. Root file set
 
-Published weights live on Hugging Face, not in this repository:
+Only these plain files belong at the root (anything else was archived on 2026-10-28):
+`README.md`, `README.zh-CN.md`, `ROADMAP.md`, `CANONICAL.md`, `FEATURES.md`, `RUNBOOK.md`,
+`VERSIONS.md`, `AGENTS.md`, `LICENSE`, `requirements.txt`, `.gitignore`, `.gitattributes`,
+`run_task.py`, `play_v2.py`.
 
-| Repository | Contents | Status |
-| --- | --- | --- |
-| `Ayaka157/RetNet-0.5B` | epoch 3, `v15b_ep3` | usable |
-| `Ayaka157/RetNet-0.5B-ep2` | `v15b_ep2` | usable |
-| `Ayaka157/RetNet-0.5B-ep1` | `v15b` | usable |
-| `Ayaka157/RetNet-100M` | 401 MB, no local copy | usable |
-| `Ayaka157/RetNet-0.5B-ep1-ckpt67390` | `v15b/checkpoint-67390` + `trainer_state.json` | usable; the resume point for epoch 2 |
-| `Ayaka157/RetNet-FAILED-checkpoints` | `01_v21_export` only | **failed — do not use** |
-
-**Publication policy (2026-10-24):** only checkpoints produced by training are published.
-Two artifacts are deliberately excluded and stay local-only:
-
-- `checkpoints/probe_500m/` — random weights; its own config `_note` says it is for
-  VRAM/step-time measurement and "not usable for evaluation".
-- `checkpoints/retnet_500m/` — the width-growth *product*, not a training output; it has no
-  `trainer_state.json`. This is where the 338,120,704 dead parameters were created.
-
-Failed *trained* models go to `RetNet-FAILED-checkpoints` with an explicit do-not-use banner,
-never into a normal model repository.
-
-## 3. Entry points
-
-### Training (authoritative)
-
-```powershell
-python run_task.py --config tasks/v22_ctx16k.json     # newest config
-python run_task.py --config tasks/<name>.json --resume
-python run_task.py --config tasks/<name>.json --status
-```
-
-`tasks/` holds 26 JSON configs plus 8 launcher scripts. One JSON per training run.
-The model code is split two ways and both halves are live:
-`retnet/` is the handwritten core (recurrence, packing, chat encoding);
-`retnet_hf/` wraps the same math for the HuggingFace `Trainer`.
-
-### Interactive inference (two scripts, both live, different jobs)
-
-| Script | Reads | Status |
-| --- | --- | --- |
-| `play.py` | handwritten `model.pt` only (the 100M series) | legacy, still the only reader for `.pt` checkpoints |
-| `play_v2.py` | `retnet_hf` safetensors directories | **current** — and a hard dependency of serving |
-
-This resolves the "which one is canonical" question **by evidence, not preference**:
-`serve/retnet_play_server.py` line 48 does `from play_v2 import encode_prompt_ids`,
-and `tests/test_play_v2_prompt.py` imports the same function. `play.py` cannot load
-any current checkpoint because the v10-and-later checkpoints are safetensors.
-
-Neither script is renamed or removed. They serve different checkpoint formats.
-
-### Serving
-
-```powershell
-python serve/retnet_play_server.py --model_dir checkpoints/retnet_500m_v15b_ep3 --port 8077
-```
-
-## 4. Documented dead routes — do not retry
-
-Recorded in `RUNBOOK.md` §5 and the technical report. Each one cost real time.
-
-| Route | Why it is dead |
-| --- | --- |
-| **fp16** | two seeds hit `loss 0.0 / grad_norm NaN` at steps 20 and 40; bf16 was fine at the same steps. Code retained under `archive/retnet_hf_fp16/` |
-| **v11 8K / 4K re-pack** | `build_chat_mix_v11.py` re-slices rows that were already truncated at 512 in v10; the truncation is baked into the tokens and re-cutting cannot recover it. Both runs were interrupted with zero output |
-| **Re-slicing R1 for more CoT** | `r1_110k_sft` is already 100% inside v13 and repeated five times (740M exposures). The reasoning score is limited by token budget, not CoT supply |
-| **Chasing general capability at 272M** | v10's 65k steps beat the 143-item baseline by +0.026 at McNemar p=0.084 — not significant — for 10h46m and a 26.5% think-leak |
-| **`build_chat_mix_v9.py --seq_len 2048`** | the long-text reader grows to 13 GB RSS and is OOM-killed. Wide windows must go through `build_chat_mix_v13.py`, which only re-cuts |
-
-## 5. Git baseline
-
-`main` at the time of writing carries the reorganization commits. The one
-recoverable pre-purge marker is the tag `archive/pre-purge-20261019`.
-`archive/MANIFEST.baseline.sha256` is the pre-move hash baseline for every path outside
-`.git/`, `data_cache/`, `checkpoints/` and `hf_cache/`.
-
-Three directories under `Kaggle/_audit/checks/` (`tmpa3758029`, `tmpadjufmpf`,
-`tmpr957s6fh`) grant only SYSTEM, Administrators and OWNER RIGHTS with inheritance
-disabled, so the normal baseline pass could not enumerate them. They were read once
-under an elevated (UAC) read-only pass on 2026-10-24: they hold **six leftover test
-fixtures** from the checkpoint-resume harness, nothing else. Their hashes are
-appended to `archive/MANIFEST.baseline.sha256` under a provenance comment. No `takeown` and
-no `icacls` change was made, so the directories remain as they were.
-
-## 6. Still UNSURE
-
-| Question | What would settle it |
-| --- | --- |
-| Are the 16 `v21_ddp_1019_*.out` files true byte-prefixes of their successor? | monotonic sizes 6.6→10.2 MB make it near-certain, but a two-file `fc /b` diff would prove it |
-| Does anything *outside* this workspace read `logs/_3090_recover/`? | search your external scripts and notebooks for the literal path |
-| Why are `_archive_from_instance/` filenames mojibake? | content is hash-identical to live docs, so only the extraction locale is unexplained |
-| Are `scripts/fp16_*.py` and `scripts/audit_mem.py` still run? | one execution; they import `retnet_hf_fp16`, which now lives under `archive/` |
-
-## 7. Where the record of each relocation lives
-
-`archive/INDEX.md` is the ledger: for every relocated tree it records the origin,
-destination, date, reason, how many of its files were byte-identical to live, how
-many were unique, and the name of the undo script under `archive/_undo/`.
+`train.py` and `play.py` (the old handwritten entry points) are archived in
+`archive/20261028_reorg/legacy_root/`; `play_v2.py` is the current encoder and `run_task.py` the
+current launcher. See [`FEATURES.md`](FEATURES.md) for the feature → directory matrix.

@@ -1,6 +1,6 @@
 """HF-format capability eval for retnet_hf checkpoints.
 
-Same battery as scripts/capability_eval.py so results are comparable with the
+Same battery as ``scripts/capability_eval.py`` (archived) so results are comparable with the
 100M handwritten checkpoints report (logs/capability_eval/capability_report.md).
 
 Runs on CUDA (GPU must be free; training is done).

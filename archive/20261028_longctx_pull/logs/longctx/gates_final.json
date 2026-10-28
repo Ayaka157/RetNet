@@ -1,0 +1,43 @@
+{
+ "G2": {
+  "criterion_dev": null,
+  "delta_vs_cend": null,
+  "delta_vs_calibrated": null,
+  "longtail16k_dev": null,
+  "longtail_delta_vs_p0dev": null
+ },
+ "G3": {
+  "criterion_eval": null,
+  "delta_vs_cend": null,
+  "delta_vs_calibrated": null,
+  "longtail16k_eval": null,
+  "longtail_delta_vs_p0eval": null,
+  "needle_pooled": null,
+  "needle_delta": null,
+  "needle_ci": null,
+  "two_arm_16k": null,
+  "two_arm_delta_vs_cend_ta": null
+ },
+ "G4": {
+  "criterion_eval": 2.552413316975378,
+  "delta_vs_cend": 0.06391331697537783,
+  "longtail16k_eval": 2.594249,
+  "longtail_delta_vs_p0eval": -0.689851,
+  "needle_pooled": 0.097751,
+  "needle_delta": -0.0011909999999999976,
+  "two_arm_16k": 0.040723,
+  "gamma_revert_longtail16k": 2.603628,
+  "gamma_revert_needle": 0.092989
+ },
+ "verdict": {
+  "G2_crit_total": false,
+  "G2_incremental": false,
+  "G2_longtail": false,
+  "G3_crit_T2": false,
+  "G3_longtail_T2": false,
+  "G3_needle_T2": false,
+  "G3_two_arm_T2": false,
+  "G4_crit_T2": true,
+  "G4_longtail_T2": true
+ }
+}

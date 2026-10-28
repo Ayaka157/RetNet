@@ -41,7 +41,8 @@ class RetNetHFConfig(PretrainedConfig):
                  value_dim=None, ffn_dim=None, dropout=0.1, norm_eps=1e-5,
                  tie_weights=True, embed_scale=None, prompt_loss_weight=0.1,
                  use_gla=False, use_swiglu=False, use_growth_ln=False,
-                 growth_old_dim=None, checkpoint_layers=-1, **kwargs):
+                 growth_old_dim=None, checkpoint_layers=-1,
+                 gla_rank=0, gla_groups=1, gla_layers=None, **kwargs):
         super().__init__(**kwargs)
         self.vocab_size = vocab_size
         self.d_model = d_model
@@ -63,6 +64,14 @@ class RetNetHFConfig(PretrainedConfig):
         #: 而激活值总量也是。取中间值可以在同样的 8 GiB 里换到更大的物理 batch，
         #: 而更大的 batch 又能摊薄内核启动数（见 docs/15 §0.2）。
         self.checkpoint_layers = checkpoint_layers
+        #: GLA-S (P8.1): 0 = off (repair path behaves exactly as f378a1d); >0 = input-dependent
+        #: scalar gate rank (low-rank bottleneck) built into MultiScaleRetention.
+        self.gla_rank = int(gla_rank or 0)
+        self.gla_groups = int(gla_groups or 1)
+        #: "all" / list of layer indices; **None = all layers** (rank>0 means GLA-S is on unless an
+        #: explicit list restricts it). gla_convert always writes an explicit list, so this default
+        #: only affects hand-written configs.
+        self.gla_layers = gla_layers
 
     @property
     def key_dim(self) -> int:
@@ -81,8 +90,9 @@ def theta_shift(x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor) -> torch.
 
 
 class MultiScaleRetention(nn.Module):
-    def __init__(self, config: RetNetHFConfig):
+    def __init__(self, config: RetNetHFConfig, layer_idx: int = 0):
         super().__init__()
+        self.layer_idx = int(layer_idx)
         d_model, num_heads, value_dim = config.d_model, config.num_heads, config.value_dim
         if d_model % num_heads != 0:
             raise ValueError("d_model must be divisible by num_heads")
@@ -112,9 +122,25 @@ class MultiScaleRetention(nn.Module):
         self.out_proj = nn.Linear(value_dim, d_model, bias=False)
         self.dropout = nn.Dropout(config.dropout)
         self.group_norm = nn.GroupNorm(num_heads, value_dim, eps=config.norm_eps)
+        #: P8.1 — GLA-S gate: registered submodule, fp32 parameters, function-preserving at init
+        #: (W2=0, b=log gamma). Only built when config.gla_rank>0 and this layer is selected.
+        self.gate = None
+        _rank = int(getattr(config, "gla_rank", 0) or 0)
+        if _rank > 0:
+            _sel = getattr(config, "gla_layers", None)
+            _on = (_sel is None) or (_sel == "all") or (self.layer_idx in list(_sel))
+            if _on:
+                from .gla_kernel import HeadGate  # copied module (Step 0p)
+                gamma_t = (self.gamma.data if isinstance(self.gamma, nn.Parameter)
+                           else self.gamma)
+                self.gate = HeadGate(d_model, num_heads, rank=_rank,
+                                     groups=int(getattr(config, "gla_groups", 1) or 1),
+                                     gamma=gamma_t)
 
     def _init_weights(self):
         for name, p in self.named_parameters():
+            if name.startswith("gate."):
+                continue                     # P8.1: the GLA gate keeps W2=0, b=log gamma
             if name.endswith("_proj.weight"):
                 if name.split(".")[-1].startswith(("q_", "k_", "v_", "g_")):
                     nn.init.xavier_uniform_(p, gain=2 ** -2.5)
@@ -132,6 +158,10 @@ class MultiScaleRetention(nn.Module):
                 continue
             elif name.endswith("bias"):
                 nn.init.zeros_(p)
+        if getattr(self, "gate", None) is not None:
+            from .gla_kernel import init_gate_from_gamma
+            gam = self.gamma.data if hasattr(self.gamma, "data") else self.gamma
+            init_gate_from_gamma(self.gate, gam)
 
     def _rotations(self, length, offset, device, dtype):
         position = torch.arange(offset, offset + length, device=device, dtype=torch.float32)
@@ -263,7 +293,12 @@ class MultiScaleRetention(nn.Module):
         bsz, tgt_len, _ = x.shape
         q, k, v, g = self._project_and_rotate(x, offset)
 
-        if mode == "parallel":
+        if getattr(self, "gate", None) is not None and mode == "chunkwise":
+            # P8.1 — GLA-S chunkwise path (training / chunkwise eval). Recurrent and parallel keep
+            # the scalar-gamma kernel in this round (documented training-only scope).
+            from .gla_kernel import gla_chunkwise
+            output, new_state = gla_chunkwise(q, k, v, self.gate(x), state, chunk_size)
+        elif mode == "parallel":
             output, new_state = self._parallel_retention(q, k, v), None
             if return_state:
                 new_state = self._parallel_final_state(k, v, state)
@@ -320,7 +355,7 @@ class RetNetBlock(nn.Module):
         self.layer_idx = layer_idx
         #: 该层是否做梯度检查点。-1 表示「跟随 HF 的全局开关」。
         self.checkpoint_layers = getattr(config, "checkpoint_layers", -1)
-        self.msr = MultiScaleRetention(config)
+        self.msr = MultiScaleRetention(config, layer_idx=layer_idx)
         self.norm1 = self._norm(config, config.d_model)
         self.gradient_checkpointing = False
         if config.use_swiglu:
@@ -543,7 +578,14 @@ class RetNetForCausalLM(PreTrainedModel):
             chunk_size = int(getattr(self.config, "chunk_size", 64) or 64)
         if mode is None:
             mode = getattr(self.config, "mode", "parallel")
+        # NOTE(2026-10-27, execution hotfix #3): the fused linear cross-entropy has a WRONG
+        # backward in the current environment (torch 2.8.0+cu128 / bf16 / driver 580.82): a
+        # controlled 60-step probe on identical batches raises val 3.595 -> 3.871 with the fused
+        # path vs 3.595 -> 3.568 with the chunked CE. It is active only when the Trainer passes
+        # `wcodes`, which is why all early training runs diverged. Keep it OFF unless both env
+        # vars are explicitly set (RETNET_ALLOW_FUSED_CE is the safety interlock).
         _fused = (os.environ.get("RETNET_FUSED_CE") == "1"
+                  and os.environ.get("RETNET_ALLOW_FUSED_CE") == "1"
                   and labels is not None and wcodes is not None)
         logits = None
         # `loss` 必须在所有分支之前初始化：不传 labels 时（普通推理、prefill、

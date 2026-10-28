@@ -1,0 +1,31 @@
+{
+  "name": "longctx_run",
+  "model_dir": "checkpoints/longctx/base_g16k",
+  "output_dir": "checkpoints/longctx/run1",
+  "plan": "tasks/plan_longctx.json",
+  "nproc": 2,
+  "master_port": 29520,
+  "precision": "bf16",
+  "mode": "chunkwise",
+  "chunk_size": 128,
+  "batch_size": 2,
+  "grad_accum": 1,
+  "dataloader_workers": 0,
+  "optim": "adamw_bnb_8bit",
+  "grad_checkpoint": false,
+  "compile": true,
+  "compile_mode": "max-autotune-no-cudagraphs",
+  "fast_chunkwise": true,
+  "no_decay_1d": true,
+  "eval_batch_mult": 1,
+  "save_total_limit": 4,
+  "seed": 1234,
+  "resume": false,
+  "auto_restart_max": 0,
+  "restart_wait_min": 3,
+  "_comment": [
+    "PLAN_v2 §4.3: 2x RTX PRO 6000 DDP, batch 2/GPU -> 65,536 tokens/step.",
+    "no_decay_1d ON keeps fp32 gamma out of weight decay; eval_batch_mult=1 (eval batch 2).",
+    "The in-run eval reads data_cache/longctx/val_16k_flat (100 rows = 1.64 M tokens)."
+  ]
+}

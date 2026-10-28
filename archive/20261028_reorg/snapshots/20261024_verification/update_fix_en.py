@@ -1,0 +1,86 @@
+"""Update E13/E23 English fix-matrix prose for the round-3 changes."""
+import json
+from pathlib import Path
+
+P = Path(r"E:\Workspaces\RetNet\20261024_Submit_pre-audit\code\scripts\doc_i18n\fix_en.json")
+data = json.loads(P.read_text(encoding="utf-8"))
+by_id = {e["id"]: e for e in data}
+assert set(by_id) >= {"E13", "E23"}
+
+by_id["E13"]["text"] = (
+    "The old implementation checked only two things: delete only files registered by the "
+    "current stage, and skip a directory when another stage references it. It was missing "
+    "the most important rule - whether this data can be rebuilt from its source. That is "
+    "exactly where the previous round wiped `hf_pack_*` and the `pretrain_v2` shards: the "
+    "tokenizer script did rmtree on the raw parquet after success, then gc deleted the "
+    "shards, so the source and the artifact disappeared together. The first-round fix "
+    "required `meta.json` to carry `source_ids` or `rebuild_cmd`, refusing deletion when "
+    "either was missing. The problem was that the production pipeline never wrote those "
+    "two keys: the meta from `build_flat_corpus` had only sources/text_fields, and the only "
+    "test case that passed hand-wrote a meta containing `rebuild_cmd` - the test fixture was "
+    "not a production artifact. The result went from 'deleting the wrong thing' to 'never "
+    "deleting anything'. The production side now writes argv and `rebuild_cmd` into meta, "
+    "and `source_ids` is generated from the input globs (needed by the declaration layer in "
+    "E14); on the GC side the proof accepts `rebuild_cmd`, `source_ids`, the legacy "
+    "production `sources`+`text_fields`, and - since 2026-10-24 (P0-6 residual) - the "
+    "`manifest.json` written by `prepare_pretrain_v2.py`. That last one matters because the "
+    "real `data_cache/pretrain_v2` has no `meta.json` at all, so the historical "
+    "`plan_ddp2` stage with `gc:true` still freed 0 bytes. The two proofs have different "
+    "deletion scopes. `meta.json` is a directory-level declaration: it deletes every file "
+    "registered by the stage. The manifest only proves the sources it lists, so "
+    "`_manifest_shard_partition` splits the stage's shards into manifest-attributable and "
+    "unattributable groups; only shards whose name starts with a declared `<source>_` prefix "
+    "are deleted, the rest are kept and printed, and deletion is refused when not a single "
+    "shard is attributable. `_proves_rebuildable` keeps its strict all-shards contract, so "
+    "the pure predicate is not silently weakened. In addition, 'skip the validation set "
+    "directory' now has a real implementation (`protect()` plus normalized paths).\n\n"
+    "How it is verified: `tests/test_producer_gc.py` runs the real production pipeline "
+    "(train a small tokenizer on the spot, execute `build_flat_corpus`, read its meta, call "
+    "`gc_stage`, assert freed>0 and the shards are gone); it separately covers legacy meta, "
+    "malformed manifests, no proof at all, and a protected directory. The round-2 gap is "
+    "now a first-class case: a directory with the real `pretrain_v2` layout (the six-source "
+    "manifest plus `chinese_fineweb_edu_v2_00000.npy`, `cosmopedia_00000.npy`, "
+    "`poetry_zh.npy`, `fineweb_edu_val.npy` and an excluded `skypile_00000.npy`) must delete "
+    "only the two attributable shards and keep `poetry_zh.npy`, the val file, the excluded "
+    "skypile shard and `manifest.json`. A directory with only unattributable shards must "
+    "still free 0, and `_proves_rebuildable` must still return False for a shard list that "
+    "contains an unattributable name. The round-2 probe copied only three "
+    "manifest-registered shards, so it freed 0.30 GB and concluded the path worked; the "
+    "real directory contains a fourth, unregistered shard (`poetry_zh.npy`, 60,836,700 "
+    "bytes = 14,845 rows at seq_len 2048), which is exactly why the real stage still freed 0."
+)
+
+by_id["E23"]["text"] = (
+    "This one is not a code error but a process gap: the repository had 11 tests, and not "
+    "one of them checked 'does the parameter have a gradient', so 338M dead parameters "
+    "passed every check along the way. The fix adds 7 test files, each corresponding to an "
+    "id in 00, and each designed so that 'reverting the fix to the old behavior makes it "
+    "fail': `test_growth_trainable` monkeypatches the new rows to zero and asserts the growth "
+    "script refuses to write the checkpoint; `test_no_decay_1d` tests both directions; "
+    "`test_val_disjoint` tests three path spellings; `test_eos_present` tests no boundary / "
+    "boundary / explicit override, and a two-shard tail-eos case that the old prefix scan "
+    "provably misses; `test_parallel_chunkwise_equiv` tests the two paths numerically; "
+    "`test_live_params` requires the zero-parameter counting to be element-exact; "
+    "`test_fused_ce` requires the fused loss and both gradients to match "
+    "`F.cross_entropy`.\n\n"
+    "The wording is narrower than before: **every code fix** now has a test that goes red "
+    "when the fix is reverted; **documentation-only** fixes (N02/N03 and the prose/equation "
+    "corrections) are guarded by `verify.py` A/E (byte-identical code excerpts) and by the "
+    "counts in docs/00, not by a runtime test. The previous 'every fix has a test' claim was "
+    "contradicted by the FIX_LOG's own P2-10/P2-11 gaps.\n\n"
+    "How it is verified: `cd code && python -m pytest tests -q` -> **120 passed, 4 "
+    "skipped**, and the two script-style tests `python tests/test_plan_gc.py` / "
+    "`test_plan_pipeline.py` also all pass when run individually. The 4 skips are explicit "
+    "skips in `test_build_scripts` when `data_cache/chat_pack_v13/bpe_tokenizer.json` is "
+    "missing, not false passes. More important is the reverse verification, and the two "
+    "round-2 gaps are now covered by cases that were actually executed against the reverted "
+    "implementations: the two-shard tail-eos fixture raises `ValueError` under the old "
+    "per-shard prefix scan (the old one-shard fixture read the whole 45,000-token shard and "
+    "passed vacuously), and the `_INDEX_CACHE` test fails both for an unbounded dict "
+    "(`len == MAX + 1`) and for FIFO eviction (the recently used key is dropped). "
+    "`test_growth_guard_fails_when_reverted_to_zeros` proves the E04 guard can really fail, "
+    "rather than being decoration that is always true."
+)
+
+P.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+print("updated fix_en.json E13/E23; entries:", len(data))

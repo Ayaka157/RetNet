@@ -2,7 +2,7 @@
 
 Why a DSL instead of functions
 -----------------------------
-``scripts/bench_v2.py`` welded prompts and Python checker closures together in
+the old ``scripts/bench_v2.py`` (archived) welded prompts and Python checker closures together in
 one file, which made the battery impossible to audit or author in bulk.  Here
 the item is *data* and the judgement is a *declared spec*:
 

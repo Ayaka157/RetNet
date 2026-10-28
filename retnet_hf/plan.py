@@ -431,8 +431,16 @@ def make_plan_callback(path=None, verbose: bool = True, check_every: int = 200):
             if opt is None:
                 return
             lr = self.plan.lr_at(state.global_step)
-            for g in opt.param_groups:
-                g["lr"] = lr
+            # P8.3: groups carrying an absolute `lr_abs` (GLA gates / frozen core) keep it;
+            # groups without `lr_abs` keep exactly the plan LR. Falls back to the plan LR if the
+            # GLA module is absent (repair path is byte-identical in behaviour).
+            try:
+                from retnet_hf.gla_train_patch import apply_lr_abs
+            except ImportError:                                      # pure repair path w/o GLA copy
+                for g in opt.param_groups:
+                    g["lr"] = lr
+            else:
+                apply_lr_abs(opt, lr)     # a bug here must surface, not silently use the plan LR
             if self._last_lr_logged is None or abs(lr - self._last_lr_logged) > 1e-9:
                 step = state.global_step
                 if step == 0 or step % 500 == 0 or step == self.plan.warmup:

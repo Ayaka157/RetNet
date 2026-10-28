@@ -1,0 +1,75 @@
+==============================================================================
+[D8  world_size binding on non-master ranks]
+command : python repro_d8.py
+cwd     : E:\Workspaces\RetNet\Kaggle\_verify
+python  : 3.13.7  torch=2.10.0+cu128
+notebook: 202610011026.ipynb sha256=39c42904d3ddaf85feceb815
+cell4   : 202610011026.ipynb::cell4 (lines=992) sha256=0988426a50978413b501373e
+          source read straight from the .ipynb JSON, executed UNMODIFIED
+==============================================================================
+
+--- part 1: AST proof -- where is `world_size` bound? -------------------------
+  BIND world_size at line 764, col 4 (depth 1 = function body)
+       source: '    world_size = xr.world_size()'
+  USE  world_size at line 794, col 21, guarded by NOTHING (function body)
+       source: '        num_replicas=world_size,'
+  USE  world_size at line 802, col 21, guarded by NOTHING (function body)
+       source: '        num_replicas=world_size,'
+  USE  world_size at line 934, col 16, guarded by ['step == 1 or step % 20 == 0 or step == CFG.max_steps']
+       source: '            ) / world_size'
+  USE  world_size at line 772, col 32, guarded by ['xm.is_master_ordinal()']
+       source: '            f"[XLA] world_size={world_size} device={device} "'
+
+--- part 2: show lines 756-772 verbatim with visible indentation --------------
+   756|def train_worker():
+   757|    # Import/access XLA only inside the spawned worker. This is a key PJRT/XLA
+   758|    # multiprocessing invariant.
+   759|    import torch_xla.core.xla_model as xm
+   760|    import torch_xla.runtime as xr
+   761|    import torch_xla.distributed.parallel_loader as pl
+   762|
+   763|    rank = xr.global_ordinal()
+   764|    world_size = xr.world_size()
+   765|    # device = xm.xla_device()
+   766|    device = torch_xla.device()
+   767|
+   768|    _seed_everything(CFG.seed + rank)
+   769|
+   770|    if xm.is_master_ordinal():
+   771|        print(
+   772|            f"[XLA] world_size={world_size} device={device} "
+
+--- part 3: execute the real train_worker as rank 1 of 8 (shim) ---------------
+  shim env: XLA_SHIM_WORLD_SIZE=8, XLA_SHIM_ORDINAL=1
+  the shim's all_reduce is an identity, so the LOSS VALUE is meaningless;
+  what is being tested is that the step-1 logging block runs on rank 1.
+  (harness twist: shim is_master_ordinal() forced True on the rank-1 process so lines 936-945 are executed and observable)
+[XLA] world_size=8 device=cpu model_mode=chunkwise batch/device=2
+[train] step=     1 loss=0.69352 lr=1.100e-04 elapsed=0.0m
+[train] step=     2 loss=0.69423 lr=1.100e-04 elapsed=0.0m
+[done] saved Hugging Face model to E:\Workspaces\RetNet\Kaggle\_verify\_sandbox\d8_out (best_eval_loss=inf)
+  train_worker() COMPLETED as rank 1/8 -> no NameError
+
+--- part 4: evidence from the real Kaggle run ---------------------------------
+  The saved stream shows the deprecated xm.mark_step() warning at
+  /tmp/ipykernel_14/109047568.py:935 exactly 8 times, i.e. EIGHT worker
+  processes each reached line 935 -- which is three lines AFTER the
+  `world_size` use at line 934:
+     930:             or step == CFG.max_steps
+     931:         ):
+     932:             reduced_loss = xm.all_reduce(
+     933:                 xm.REDUCE_SUM, step_loss / CFG.grad_accum
+     934:             ) / world_size
+     935:             xm.mark_step()
+     936:             if xm.is_master_ordinal():
+  occurrences of ':935' in 0909_cell6_stream.txt = 8
+  Note: the CURRENT notebook has xm.mark_step() at line 935; the older
+  202609092100 revision has it at line 946 -> the crashing run was the
+  current notebook, and all 8 ranks passed line 934.
+
+--- verdict -------------------------------------------------------------------
+  D8 = REFUTED BY EXECUTION + AST + CRASH-LOG FORENSICS.
+  `world_size = xr.world_size()` sits at cell-4 line 764 with indent 4
+  (function body), BEFORE the master guard at line 770, so every rank
+  binds it.  There is no NameError on ranks 1..7, and the saved Kaggle
+  log independently shows 8 ranks getting past line 934.

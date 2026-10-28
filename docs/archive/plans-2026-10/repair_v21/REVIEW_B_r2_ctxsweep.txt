@@ -1,0 +1,18 @@
+[chinese_fineweb_edu_v2] n_win=2
+    L(tail256 | P= 256) = 3.38286
+    L(tail256 | P= 512) = 3.39416
+    L(tail256 | P=1024) = 3.39559
+    L(tail256 | P=2048) = 3.39633
+    [validation] P=1792 state-tail=3.39633 vs full-window tail=3.39633  (must match to ~1e-3; same tokens/offsets)
+    marginal ctx 512->1792 = -0.00217
+    marginal ctx 1024->1792 = -0.00074
+    full delta 256->1792 = -0.01347
+[wikipedia_zh] n_win=2
+    L(tail256 | P= 256) = 4.15799
+    L(tail256 | P= 512) = 4.14346
+    L(tail256 | P=1024) = 4.14920
+    L(tail256 | P=2048) = 4.14045
+    [validation] P=1792 state-tail=4.14045 vs full-window tail=4.14045  (must match to ~1e-3; same tokens/offsets)
+    marginal ctx 512->1792 = +0.00300
+    marginal ctx 1024->1792 = +0.00875
+    full delta 256->1792 = +0.01754

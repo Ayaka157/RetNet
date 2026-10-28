@@ -1,0 +1,24 @@
+{
+ "plan_version": 1,
+ "seq_len": 16384,
+ "min_free_gb": 15,
+ "stages": [
+  {
+   "name": "needle16k",
+   "data_dir": "data_cache/needle/train_16k",
+   "mode": "packed",
+   "steps": 1500,
+   "gc": false
+  }
+ ],
+ "lr": {
+  "peak": 5e-06,
+  "min": 1e-06,
+  "warmup": 50
+ },
+ "save_steps": 500,
+ "eval_steps": 500,
+ "val_dir": "data_cache/longctx/val_16k_flat",
+ "min_shards": null,
+ "notes": "Retrieval pilot (2026-10-28): 1,500 steps @16k on needle-augmented within-document packs (2000 rows; 3 epochs) from longctx_16k; lr 5e-6->1e-6, warmup 50. Save/eval 500 (checkpoints 500/1000/1500 kept for probe). In-run eval = natural val_16k_flat as a 2k/forgetting guard (S2-like: stop if +0.10 above first eval)."
+}

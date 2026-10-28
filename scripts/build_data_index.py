@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Build data_cache/index.json and data_cache/INDEX.md.
 
-Written for plan reorg-20261024, item T2.9, which requires that
+Originated in plan reorg-20261024 (now archived at docs/archive/plans-2026-10/).
 `data_cache/index.json` record each archivable pack's meta.json verbatim plus a
 per-file SHA-256 before any of those bytes are relocated.
 
@@ -14,7 +14,7 @@ Design notes
   not move.
 * `live_consumers` counts references from code that can actually run today:
   tasks/, scripts/, retnet_hf/, retnet/, tests/, serve/, run_task.py and the
-  three top-level docs. The legacy/, Kaggle/, logs/ and submission snapshots are
+  three top-level docs. The archived trees under archive/ and logs/ are
   excluded on purpose: a reference from an archived tree is not a live consumer.
 
 Usage:  python scripts/build_data_index.py [--hash]   (--hash forces re-hashing)
@@ -30,7 +30,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data_cache")
 
-# Classification per docs/plans/PLAN.reorg-20261024.md section 6.
+# Classification per docs/archive/plans-2026-10/PLAN.reorg-20261024.md section 6.
 CLASS = {
     "pretrain_v2": "CURRENT",
     "chat_pack_v13": "CURRENT",
@@ -131,7 +131,7 @@ def main():
     consumers = live_consumer_map(names)
     out = {
         "generated_by": "scripts/build_data_index.py",
-        "generated_for": "docs/plans/PLAN.reorg-20261024.md (T2.9 precondition)",
+        "generated_for": "docs/archive/plans-2026-10/PLAN.reorg-20261024.md (archived plan)",
         "note": "Per-file SHA-256 is recorded only for DERIVABLE packs, i.e. the "
                 "files whose bytes change location. Everything else is unchanged.",
         "datasets": {},
@@ -199,7 +199,7 @@ def write_markdown(out):
         "",
         "由 `scripts/build_data_index.py` 生成，**不要手工编辑**。",
         "",
-        "这是 `docs/plans/PLAN.reorg-20261024.md` 第 6 节的机器可读版本：路径不变，只是把",
+        "这是 `docs/archive/plans-2026-10/PLAN.reorg-20261024.md` 第 6 节的机器可读版本：路径不变，只是把",
         "「哪一包是什么、谁在用、能不能重算」从散文变成可查询的记录。",
         "",
         "类别含义：`ROOT` 原始语料，此处不可再生成；`CURRENT` 当前在用；",
@@ -208,7 +208,7 @@ def write_markdown(out):
         "`NO_MASK_CORRUPT` 无 loss mask 或内容损坏；`TEST_FIXTURE` 测试夹具。",
         "",
         "`live_consumers` 只统计今天能跑的代码（tasks/ scripts/ retnet/ retnet_hf/",
-        "tests/ serve/ 与三个顶层文档），不含 legacy/、Kaggle/、logs/ 与提交快照 ——",
+        "tests/ serve/ 与三个顶层文档），不含 archive/ 下的已归档树与 logs/ ——",
         "归档树里的引用不算活引用。",
         "",
         "| 数据集 | 类别 | 文件 | GB | 活引用 | 来源 |",

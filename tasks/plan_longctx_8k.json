@@ -1,0 +1,37 @@
+{
+  "plan_version": 1,
+  "seq_len": 8192,
+  "min_free_gb": 25,
+  "stages": [
+    {
+      "name": "A1_longdocs_8k",
+      "data_dir": "data_cache/longctx/mixA1_8k",
+      "mode": "packed",
+      "steps": 7790,
+      "gc": false
+    },
+    {
+      "name": "A2_mixed_8k",
+      "data_dir": "data_cache/longctx/mixA2_8k",
+      "mode": "packed",
+      "steps": 5010,
+      "gc": false
+    },
+    {
+      "name": "A3_chat16k_8k",
+      "data_dir": "data_cache/longctx/chat16k_8k",
+      "mode": "packed",
+      "steps": 1680,
+      "gc": false
+    }
+  ],
+  "lr": {
+    "peak": 2e-05,
+    "min": 2e-06,
+    "warmup": 100
+  },
+  "save_steps": 1000,
+  "eval_steps": 1000,
+  "val_dir": "data_cache/longctx/val_8k_flat",
+  "notes": "§6.3 8 k fallback (only if the measured 16 k rate R16 < 1.05 it/s): 14,480 steps x 65,536 tok = 948,961,280 tokens = 0.949 B, same A1/A2/A3 shape. Rebuild the packs first with docs/mixes/valpacks/chatslice --seq-len 8192. Claim: trained 8 k + zero-shot 16 k/32 k."
+}

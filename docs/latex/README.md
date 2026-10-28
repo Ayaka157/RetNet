@@ -4,9 +4,17 @@
 **自测夹具**（`selftest`），由 `mktex.py` 里的 `Report` 记录描述（见「多报告配置」）；
 加新报告只需要加一条记录和它的手写片段，不必改构建逻辑。
 
+> **2026-10-28 重整后**：`docs/latex/`、`docs/paper/` 与 `figures/` 是保留的出版物源码/产物区，
+> 其余历史笔记已移到 `docs/archive/`。源 Markdown 与训练状态的实际位置变了：
+> 272M 源 MD 已不在仓库中（只剩本目录 PDF 产物）；0.5B 源在
+> `../archive/restored-2026-10-24/26_RetNet-0.5B_技术报告.md`；报告数据源在
+> `../../archive/20261028_reorg/checkpoints_legacy/` 与 `../archive/report-src-2026-10/`。
+> `mktex.py` / `makefigs.py` 里的 `SRC`/`checkpoint` 常量仍指向重整前路径，
+> **重新构建前需要先改成当前路径**（见「构建」小节的提示）。
+
 ## RetNet-272M（双语单文件源）
 
-`docs/19_RetNet-272M_技术报告.md` 是**中英双语单文件**：每个顶层小节都有一对
+`19_RetNet-272M_技术报告.md`（**源文件已不在仓库中**，仅存本目录的中英 PDF 产物）是**中英双语单文件**：每个顶层小节都有一对
 `### N.N 中文` / `### N.N English` 标记。
 
 | 版本 | 输出 | 页数 | 内容 |
@@ -16,7 +24,7 @@
 
 ## RetNet-0.5B（中文单语源）
 
-`docs/26_RetNet-0.5B_技术报告.md` 是**中文单语**，没有成对英文标记，因此拆分方式不同：
+`26_RetNet-0.5B_技术报告.md`（现位于 `../archive/restored-2026-10-24/`）是**中文单语**，没有成对英文标记，因此拆分方式不同：
 
 | 版本 | 输出 | 内容 |
 |---|---|---|
@@ -26,12 +34,12 @@
 两版都是**完整报告**：各自有标题页、摘要、目录、正文、编号表格与插图、附录与参考文献。
 
 > 0.5B 的英文补充稿目前是**结构完整的骨架**（章节标题 + 关键段落，数字取自
-> `docs/_report_0p5b/facts.md` 已核实的事实）；待中文正文定稿后逐节补齐。
-> 实际页数与日志摘要记录在 [`docs/_report_0p5b/build.md`](../_report_0p5b/build.md)。
+> `docs/archive/report-src-2026-10/facts.md` 已核实的事实）；待中文正文定稿后逐节补齐。
+> 实际页数与日志摘要记录在 [`docs/archive/report-src-2026-10/build.md`](../archive/report-src-2026-10/build.md)。
 
 **语言互斥**由 `verify.py`、`langcheck.py` 与 PDF 文本抽取双重实测。272M 英文版正文里
 **没有任何中文字符**（残留的 192 个全部落在代码块的中文注释内），中文版不含任何英文正文段落。
-0.5B 的实测数据见 [`docs/_report_0p5b/build.md`](../_report_0p5b/build.md) —— 该报告的
+0.5B 的实测数据见 [`docs/archive/report-src-2026-10/build.md`](../archive/report-src-2026-10/build.md) —— 该报告的
 中文源文件尚未交付，本轮只用自测夹具验证了链路。
 
 ## 排版约定
@@ -78,13 +86,13 @@
 
 | 图 | 数据源（272M） |
 |---|---|
-| `fig-loss` / `fig-lr` | `checkpoints/retnet_272m_v14/checkpoint-10000/trainer_state.json`（500 个点） |
-| `fig-bench-cats` | `logs/bench_v3/report.T0.7_s1.json`、`report.c10k.json` |
+| `fig-loss` / `fig-lr` | `archive/20261028_reorg/checkpoints_legacy/retnet_272m_v14/checkpoint-10000/trainer_state.json`（500 个点；该 checkpoint 在 2026-10-28 重整前已删除，图为存留产物） |
+| `fig-bench-cats` | `logs/bench_v3/report.T0.7_s1.json`、`report.c10k.json`（旧日志，现于 `archive/20261028_reorg/logs_legacy/`） |
 | `fig-steps` / `fig-kernels` / `fig-gemm` / `fig-truncation` | 报告正文中的实测值 |
 
 | 图 | 数据源（0.5B） |
 |---|---|
-| `fig-0p5b-loss` | 三个 `trainer_state.json`（`retnet_500m_v15b/checkpoint-67390`、`_ep2`、`_ep3`）的**每个日志步** loss（3369 / 842 / 842 点）+ **每次评测**的 `eval_loss`（13 / 8 / 8 点），横轴为累计 token |
+| `fig-0p5b-loss` | 三个 `trainer_state.json`（`archive/20261028_reorg/checkpoints_legacy/retnet_500m_v15b/checkpoint-67390`、`_ep2`、`_ep3`）的**每个日志步** loss（3369 / 842 / 842 点）+ **每次评测**的 `eval_loss`（13 / 8 / 8 点），横轴为累计 token |
 | `fig-0p5b-lr` | 同一批日志步的 `learning_rate`（三段各自重启一条完整 cosine） |
 | `fig-0p5b-step` | 报告 §3.3 表 6 的实测分桶（575 ms 步：GEMM 354.6 / 逐元素 160.5 / 归约 48.5 / 其它 11.6 ms） |
 
@@ -98,8 +106,8 @@ python makefigs.py      # 写入 figures/*.pdf（先清空该目录）
 
 | key | 源文件 | 拆分方式 | 英文正文来源 | 默认构建 |
 |---|---|---|---|---|
-| `272m` | `docs/19_RetNet-272M_技术报告.md` | `bilingual`（取 `### N.N` 标记的一半） | `en/_supplement.tex` + 源文件 §1 英文 | 是 |
-| `0p5b` | `docs/26_RetNet-0.5B_技术报告.md` | `mono`（正文即中文版） | `reports/0p5b/en_supplement.tex`（全文） | 是 |
+| `272m` | `19_RetNet-272M_技术报告.md`（已不在仓库，仅 PDF 产物） | `bilingual`（取 `### N.N` 标记的一半） | `en/_supplement.tex` + 源文件 §1 英文 | 是 |
+| `0p5b` | `docs/archive/restored-2026-10-24/26_RetNet-0.5B_技术报告.md` | `mono`（正文即中文版） | `reports/0p5b/en_supplement.tex`（全文） | 是 |
 | `selftest` | `selftest/placeholder-0p5b.md` | `mono` | `selftest/en/_supplement.tex`（全文） | 否（用 `--report selftest`） |
 
 `selftest` 是**流水线自测夹具**：源文件是占位稿，产物写在 `selftest/zh`、`selftest/en`，
@@ -114,6 +122,12 @@ python makefigs.py      # 写入 figures/*.pdf（先清空该目录）
 4. 新插图加进 `makefigs.py`，再登记到该报告的 `figures_zh` / `figures_en`。
 
 ## 构建
+
+> **先改路径**：`mktex.py` 顶部的 `SRC` / `SRC_05B` 仍指向 `docs/19_...` 与 `docs/26_...`，
+> 这两个位置在 2026-10-28 重整后已不存在（0.5B 源在 `docs/archive/restored-2026-10-24/`，
+> 272M 源已丢失）；`makefigs.py` 的 `trainer_state.json`/bench 路径也指向旧 `checkpoints/`、
+> `logs/` 位置，需改到 `archive/20261028_reorg/checkpoints_legacy/`、`logs_legacy/`。
+> 不重建则不影响现有 PDF 产物。
 
 需要 XeLaTeX（MiKTeX）。在本目录下执行：
 

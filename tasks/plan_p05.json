@@ -1,0 +1,23 @@
+{
+ "plan_version": 1,
+ "seq_len": 2048,
+ "min_free_gb": 30,
+ "stages": [
+  {
+   "name": "p05",
+   "data_dir": "data_cache/repair_main",
+   "mode": "flat",
+   "steps": 2000,
+   "gc": false,
+   "min_shards": 46
+  }
+ ],
+ "lr": {
+  "peak": 9.9e-05,
+  "min": 9.9e-05,
+  "warmup": 300
+ },
+ "save_steps": 2000,
+ "eval_steps": 2000,
+ "val_dir": "data_cache/val_pack"
+}

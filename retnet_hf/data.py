@@ -10,7 +10,7 @@ from torch.utils.data import Dataset
 
 
 class PackedChatDataset(Dataset):
-    """Reads the packed int16 rows written by scripts/build_chat_mix_v4.py.
+    """Reads the packed int16 rows written by scripts/build_chat_mix_v13.py.
 
     Row layout (seq_len + 1 tokens): [x_0 ... x_{seq-1} x_seq]
     - input_ids = row[:-1], labels = row[1:]

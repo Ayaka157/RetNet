@@ -1,0 +1,781 @@
+{
+ "pretrain_v2_dir": "data_cache\\pretrain_v2",
+ "n_files": 62,
+ "total_bytes": 5633636578,
+ "total_tokens_all_groups": 2811343623,
+ "train_groups": {
+  "chinese_fineweb_edu_v2": {
+   "tokens": 1013826215,
+   "files": 20,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "chinese_fineweb_edu_v2_00000.npy",
+     "shape": [
+      50508133
+     ],
+     "tokens": 50508133
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00001.npy",
+     "shape": [
+      50015311
+     ],
+     "tokens": 50015311
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00002.npy",
+     "shape": [
+      50839789
+     ],
+     "tokens": 50839789
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00003.npy",
+     "shape": [
+      50858633
+     ],
+     "tokens": 50858633
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00004.npy",
+     "shape": [
+      50926542
+     ],
+     "tokens": 50926542
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00005.npy",
+     "shape": [
+      50589860
+     ],
+     "tokens": 50589860
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00006.npy",
+     "shape": [
+      50101320
+     ],
+     "tokens": 50101320
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00007.npy",
+     "shape": [
+      50186337
+     ],
+     "tokens": 50186337
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00008.npy",
+     "shape": [
+      52007984
+     ],
+     "tokens": 52007984
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00009.npy",
+     "shape": [
+      51084399
+     ],
+     "tokens": 51084399
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00010.npy",
+     "shape": [
+      50306272
+     ],
+     "tokens": 50306272
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00011.npy",
+     "shape": [
+      50860312
+     ],
+     "tokens": 50860312
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00012.npy",
+     "shape": [
+      50843013
+     ],
+     "tokens": 50843013
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00013.npy",
+     "shape": [
+      50052633
+     ],
+     "tokens": 50052633
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00014.npy",
+     "shape": [
+      50614233
+     ],
+     "tokens": 50614233
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00015.npy",
+     "shape": [
+      51294005
+     ],
+     "tokens": 51294005
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00016.npy",
+     "shape": [
+      50472695
+     ],
+     "tokens": 50472695
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00017.npy",
+     "shape": [
+      50838253
+     ],
+     "tokens": 50838253
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00018.npy",
+     "shape": [
+      50990724
+     ],
+     "tokens": 50990724
+    },
+    {
+     "file": "chinese_fineweb_edu_v2_00019.npy",
+     "shape": [
+      50435767
+     ],
+     "tokens": 50435767
+    }
+   ]
+  },
+  "chinese_fineweb_edu_v2::val": {
+   "tokens": 1903234,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "chinese_fineweb_edu_v2_val.npy",
+     "shape": [
+      1903234
+     ],
+     "tokens": 1903234
+    }
+   ]
+  },
+  "cosmopedia": {
+   "tokens": 403355751,
+   "files": 8,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "cosmopedia_00000.npy",
+     "shape": [
+      50327205
+     ],
+     "tokens": 50327205
+    },
+    {
+     "file": "cosmopedia_00001.npy",
+     "shape": [
+      50414445
+     ],
+     "tokens": 50414445
+    },
+    {
+     "file": "cosmopedia_00002.npy",
+     "shape": [
+      50418915
+     ],
+     "tokens": 50418915
+    },
+    {
+     "file": "cosmopedia_00003.npy",
+     "shape": [
+      50479360
+     ],
+     "tokens": 50479360
+    },
+    {
+     "file": "cosmopedia_00004.npy",
+     "shape": [
+      50549085
+     ],
+     "tokens": 50549085
+    },
+    {
+     "file": "cosmopedia_00005.npy",
+     "shape": [
+      50443973
+     ],
+     "tokens": 50443973
+    },
+    {
+     "file": "cosmopedia_00006.npy",
+     "shape": [
+      50420997
+     ],
+     "tokens": 50420997
+    },
+    {
+     "file": "cosmopedia_00007.npy",
+     "shape": [
+      50301771
+     ],
+     "tokens": 50301771
+    }
+   ]
+  },
+  "cosmopedia::val": {
+   "tokens": 811385,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "cosmopedia_val.npy",
+     "shape": [
+      811385
+     ],
+     "tokens": 811385
+    }
+   ]
+  },
+  "fineweb_edu": {
+   "tokens": 504765133,
+   "files": 10,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "fineweb_edu_00000.npy",
+     "shape": [
+      50792584
+     ],
+     "tokens": 50792584
+    },
+    {
+     "file": "fineweb_edu_00001.npy",
+     "shape": [
+      50507662
+     ],
+     "tokens": 50507662
+    },
+    {
+     "file": "fineweb_edu_00002.npy",
+     "shape": [
+      50211592
+     ],
+     "tokens": 50211592
+    },
+    {
+     "file": "fineweb_edu_00003.npy",
+     "shape": [
+      50088350
+     ],
+     "tokens": 50088350
+    },
+    {
+     "file": "fineweb_edu_00004.npy",
+     "shape": [
+      50378573
+     ],
+     "tokens": 50378573
+    },
+    {
+     "file": "fineweb_edu_00005.npy",
+     "shape": [
+      50679803
+     ],
+     "tokens": 50679803
+    },
+    {
+     "file": "fineweb_edu_00006.npy",
+     "shape": [
+      50562234
+     ],
+     "tokens": 50562234
+    },
+    {
+     "file": "fineweb_edu_00007.npy",
+     "shape": [
+      50341397
+     ],
+     "tokens": 50341397
+    },
+    {
+     "file": "fineweb_edu_00008.npy",
+     "shape": [
+      50389842
+     ],
+     "tokens": 50389842
+    },
+    {
+     "file": "fineweb_edu_00009.npy",
+     "shape": [
+      50813096
+     ],
+     "tokens": 50813096
+    }
+   ]
+  },
+  "fineweb_edu::val": {
+   "tokens": 1079414,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "fineweb_edu_val.npy",
+     "shape": [
+      1079414
+     ],
+     "tokens": 1079414
+    }
+   ]
+  },
+  "open_web_math": {
+   "tokens": 151922835,
+   "files": 3,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "open_web_math_00000.npy",
+     "shape": [
+      50590383
+     ],
+     "tokens": 50590383
+    },
+    {
+     "file": "open_web_math_00001.npy",
+     "shape": [
+      50591304
+     ],
+     "tokens": 50591304
+    },
+    {
+     "file": "open_web_math_00002.npy",
+     "shape": [
+      50741148
+     ],
+     "tokens": 50741148
+    }
+   ]
+  },
+  "open_web_math::val": {
+   "tokens": 299221,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "open_web_math_val.npy",
+     "shape": [
+      299221
+     ],
+     "tokens": 299221
+    }
+   ]
+  },
+  "poetry_zh": {
+   "tokens": 30418286,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "poetry_zh.npy",
+     "shape": [
+      30418286
+     ],
+     "tokens": 30418286
+    }
+   ]
+  },
+  "skypile": {
+   "tokens": 504097083,
+   "files": 10,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "skypile_00000.npy",
+     "shape": [
+      50710803
+     ],
+     "tokens": 50710803
+    },
+    {
+     "file": "skypile_00001.npy",
+     "shape": [
+      50257473
+     ],
+     "tokens": 50257473
+    },
+    {
+     "file": "skypile_00002.npy",
+     "shape": [
+      50385026
+     ],
+     "tokens": 50385026
+    },
+    {
+     "file": "skypile_00003.npy",
+     "shape": [
+      50543291
+     ],
+     "tokens": 50543291
+    },
+    {
+     "file": "skypile_00004.npy",
+     "shape": [
+      50362003
+     ],
+     "tokens": 50362003
+    },
+    {
+     "file": "skypile_00005.npy",
+     "shape": [
+      50498128
+     ],
+     "tokens": 50498128
+    },
+    {
+     "file": "skypile_00006.npy",
+     "shape": [
+      50445453
+     ],
+     "tokens": 50445453
+    },
+    {
+     "file": "skypile_00007.npy",
+     "shape": [
+      50382758
+     ],
+     "tokens": 50382758
+    },
+    {
+     "file": "skypile_00008.npy",
+     "shape": [
+      50144422
+     ],
+     "tokens": 50144422
+    },
+    {
+     "file": "skypile_00009.npy",
+     "shape": [
+      50367726
+     ],
+     "tokens": 50367726
+    }
+   ]
+  },
+  "skypile::val": {
+   "tokens": 1007069,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "skypile_val.npy",
+     "shape": [
+      1007069
+     ],
+     "tokens": 1007069
+    }
+   ]
+  },
+  "wikipedia_zh": {
+   "tokens": 202958320,
+   "files": 4,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "wikipedia_zh_00000.npy",
+     "shape": [
+      50290024
+     ],
+     "tokens": 50290024
+    },
+    {
+     "file": "wikipedia_zh_00001.npy",
+     "shape": [
+      51466433
+     ],
+     "tokens": 51466433
+    },
+    {
+     "file": "wikipedia_zh_00002.npy",
+     "shape": [
+      51031643
+     ],
+     "tokens": 51031643
+    },
+    {
+     "file": "wikipedia_zh_00003.npy",
+     "shape": [
+      50170220
+     ],
+     "tokens": 50170220
+    }
+   ]
+  },
+  "wikipedia_zh::val": {
+   "tokens": 370375,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "wikipedia_zh_val.npy",
+     "shape": [
+      370375
+     ],
+     "tokens": 370375
+    }
+   ]
+  }
+ },
+ "val_groups": {
+  "chinese_fineweb_edu_v2::val": {
+   "tokens": 1903234,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "chinese_fineweb_edu_v2_val.npy",
+     "shape": [
+      1903234
+     ],
+     "tokens": 1903234
+    }
+   ]
+  },
+  "cosmopedia::val": {
+   "tokens": 811385,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "cosmopedia_val.npy",
+     "shape": [
+      811385
+     ],
+     "tokens": 811385
+    }
+   ]
+  },
+  "fineweb_edu::val": {
+   "tokens": 1079414,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "fineweb_edu_val.npy",
+     "shape": [
+      1079414
+     ],
+     "tokens": 1079414
+    }
+   ]
+  },
+  "open_web_math::val": {
+   "tokens": 299221,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "open_web_math_val.npy",
+     "shape": [
+      299221
+     ],
+     "tokens": 299221
+    }
+   ]
+  },
+  "skypile::val": {
+   "tokens": 1007069,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "skypile_val.npy",
+     "shape": [
+      1007069
+     ],
+     "tokens": 1007069
+    }
+   ]
+  },
+  "wikipedia_zh::val": {
+   "tokens": 370375,
+   "files": 1,
+   "dtype": [
+    "int16"
+   ],
+   "shards": [
+    {
+     "file": "wikipedia_zh_val.npy",
+     "shape": [
+      370375
+     ],
+     "tokens": 370375
+    }
+   ]
+  }
+ },
+ "chinese_train_tokens": 1247202821,
+ "chinese_share_of_non_skypile": 54.0559,
+ "non_skypile_train_tokens": 2307246540,
+ "skypile_train_tokens": 504097083,
+ "val_tokens_all": 5470698,
+ "val_tokens_non_skypile": 4463629,
+ "chat_pack_v13": {
+  "train.ids.npy": {
+   "shape": [
+    269561,
+    2049
+   ],
+   "dtype": "int16",
+   "tokens": 552330489
+  },
+  "val.ids.npy": {
+   "shape": [
+    833,
+    2049
+   ],
+   "dtype": "int16",
+   "tokens": 1706817
+  }
+ },
+ "mix_scenarios": [
+  {
+   "budget_B": 5.0,
+   "zh_share": 0.5,
+   "zh_tokens_B": 2.5,
+   "zh_passes_over_1.247B": 2.004,
+   "en_tokens_B": 2.5,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 5.0,
+   "zh_share": 0.54,
+   "zh_tokens_B": 2.7,
+   "zh_passes_over_1.247B": 2.165,
+   "en_tokens_B": 2.3,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 5.0,
+   "zh_share": 0.6,
+   "zh_tokens_B": 3.0,
+   "zh_passes_over_1.247B": 2.405,
+   "en_tokens_B": 2.0,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 5.5,
+   "zh_share": 0.5,
+   "zh_tokens_B": 2.75,
+   "zh_passes_over_1.247B": 2.205,
+   "en_tokens_B": 2.75,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 5.5,
+   "zh_share": 0.54,
+   "zh_tokens_B": 2.97,
+   "zh_passes_over_1.247B": 2.381,
+   "en_tokens_B": 2.53,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 5.5,
+   "zh_share": 0.6,
+   "zh_tokens_B": 3.3,
+   "zh_passes_over_1.247B": 2.646,
+   "en_tokens_B": 2.2,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 6.0,
+   "zh_share": 0.5,
+   "zh_tokens_B": 3.0,
+   "zh_passes_over_1.247B": 2.405,
+   "en_tokens_B": 3.0,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 6.0,
+   "zh_share": 0.54,
+   "zh_tokens_B": 3.24,
+   "zh_passes_over_1.247B": 2.598,
+   "en_tokens_B": 2.76,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 6.0,
+   "zh_share": 0.6,
+   "zh_tokens_B": 3.6,
+   "zh_passes_over_1.247B": 2.886,
+   "en_tokens_B": 2.4,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 6.44,
+   "zh_share": 0.5,
+   "zh_tokens_B": 3.22,
+   "zh_passes_over_1.247B": 2.582,
+   "en_tokens_B": 3.22,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 6.44,
+   "zh_share": 0.54,
+   "zh_tokens_B": 3.478,
+   "zh_passes_over_1.247B": 2.788,
+   "en_tokens_B": 2.962,
+   "en_unique_B": 1.06
+  },
+  {
+   "budget_B": 6.44,
+   "zh_share": 0.6,
+   "zh_tokens_B": 3.864,
+   "zh_passes_over_1.247B": 3.098,
+   "en_tokens_B": 2.576,
+   "en_unique_B": 1.06
+  }
+ ],
+ "zh_unique_B": 1.2472,
+ "en_unique_B": 1.06
+}

@@ -1,0 +1,116 @@
+==============================================================================
+[CRASH FORENSICS  what the saved Kaggle output proves]
+command : python repro_crash_forensics.py
+cwd     : E:\Workspaces\RetNet\Kaggle\_verify
+python  : 3.13.7  torch=2.10.0+cu128
+notebook: 202610011026.ipynb sha256=39c42904d3ddaf85feceb815
+cell4   : 202610011026.ipynb::cell4 (lines=992) sha256=0988426a50978413b501373e
+          source read straight from the .ipynb JSON, executed UNMODIFIED
+==============================================================================
+
+--- proven fact 1: which notebook revision produced the crash log? ------------
+  current 202610011026 cell4 xm.mark_step() lines : [751, 935, 975]
+  older   202609092100 cell4 xm.mark_step() lines : [759, 946, 986]
+  the stream warns at /tmp/ipykernel_14/109047568.py:935 -> matches the CURRENT notebook (935 is one of its mark_step lines)
+  line 934 of the current notebook is the `... / world_size` use.
+
+--- proven fact 2: how many worker processes reached the step-1 block? --------
+  occurrences of ':935' in the stream : 8
+  occurrences of '[XLA]' banner       : 1
+  occurrences of '[train] step='      : 0
+  occurrences of 'Traceback'          : 0
+  8 warnings at :935 == 8 worker processes each called line 935 once
+  (a single process calling it repeatedly is impossible: line 935 runs
+   once per step and step 1 prints; the '[train] step=1' line never
+   appeared, and the loop's other steps are 20/30000.)
+
+--- proven fact 3: the failure was native, not a Python exception -------------
+  SIGTERM senders -> `from PID` column: Counter({'14': 6})
+  SIGTERM targets : ['170', '171', '172', '173', '175', '176']
+  E0829 05:38:28.534899     169 process_state.cc:1175] RAW: Signal 15 raised at PC: 0x7c627aa360e7 while already in FailureSignalHandler!
+  reading: one worker was ALREADY inside absl's FailureSignalHandler
+  ('Signal 15 raised ... while already in FailureSignalHandler') when the
+  kernel (PID 14) SIGTERMed the rest -> a native fault / abort preceded the
+  teardown.  A Python exception in a child is re-raised in the parent by
+  ProcessPoolExecutor with a RemoteTraceback; the dump has only
+  BrokenProcessPool, no traceback -> the child did not raise in Python.
+  (proven: the log lines; reasoned: the causal reading above)
+
+--- proven fact 4: the crash is at the FIRST XLA materialization --------------
+  The last normal output before the signals is the 8x mark_step warning at
+  line 935.  Everything before it (forward, backward, clip_grad_norm_,
+  xm.optimizer_step, the all_reduce at 932-934) is lazy: on XLA only
+  mark_step()/sync() materializes the graph.  So step 1 died while the
+  graph was being executed/compiled, not while Python was running cell 4's
+  code.  Also: the master's '[train] step=1' print sits AFTER line 935 and
+  never appeared -> the master did not get past the sync either.
+
+--- proven fact 5: D7/D8 are not the crash (see repro_d7/d8) ------------------
+  device=xla:0 in the banner was produced by torch_xla.device() at line 766
+  -> the kernel-global name resolved in the workers (fork inherits it).
+  8 processes reached line 935, three lines past the `/ world_size` use at
+  line 934 -> no NameError on any rank.
+
+--- what cell 4 does at that point (facts, for whoever debugs on TPU) ---------
+   919:         if CFG.max_grad_norm is not None:
+   920:             torch.nn.utils.clip_grad_norm_(model.parameters(), CFG.max_grad_norm)
+   921: 
+   922:         # optimizer_step = gradient all-reduce + optimizer.step() + mark_step()
+   923:         xm.optimizer_step(optimizer, barrier=False)
+   924:         optimizer.zero_grad(set_to_none=True)
+   925:         scheduler.step()
+   926: 
+   927:         if (
+   928:             step == 1
+   929:             or step % 20 == 0
+   930:             or step == CFG.max_steps
+   931:         ):
+   932:             reduced_loss = xm.all_reduce(
+   933:                 xm.REDUCE_SUM, step_loss / CFG.grad_accum
+   934:             ) / world_size
+   935:             xm.mark_step()
+  quantities (real config): params 272M bf16 = 0.54 GB, grads 0.54 GB,
+  AdamW state 2 x 0.54 GB, plus activations of 20 blocks x 128 chunks at
+  seq 8192/batch 4 with block-level gradient checkpointing; the whole
+  step-1 graph (20 blocks x 128 unrolled chunks) is materialized in ONE
+  sync at line 935.  (arithmetic = reasoned only)
+
+--- torch_xla 2.9.0 source facts (fetched from pytorch/xla v2.9.0) that shape the diagnosis 
+  1. xm.optimizer_step(barrier=False) does NOT sync
+     optimizer_step() calls reduce_gradients() + optimizer.step(), and only calls torch_xla.sync() when barrier=True.  cell 4 passes barrier=False, so the first materialization of the step-1 graph really is line 935.
+  2. xm.mark_step() is a thin deprecated alias
+     @deprecated -> torch_xla.sync(wait, reset_scope).  This is why the stream shows the deprecation warning exactly at the call site.
+  3. xm.save() converts NESTED XLA tensors
+     save() -> _maybe_convert_to_cpu(data) -> ToXlaTensorArena/xu.for_each_instance, which walks nested dict/list/tuple containers.  So _save_checkpoint's nested {model,optimizer,scheduler} dict is NOT a defect (checked, not assumed).
+  4. xm.all_reduce(pin_layout=True) is documented as a compile-crash risk
+     docstring: 'Layout pining can prevent potential data corruption ... but it might cause some xla compilation to fail. Unpin the layout when you see error message like "HloModule has a mix of layout constrained".'  cell 4 uses the default pin_layout=True at lines 750 and 932.
+  5. xm.get_memory_info() is the right OOM probe
+     returns {'bytes_used', 'bytes_limit', 'peak_bytes_used'} for the device.
+  source: https://raw.githubusercontent.com/pytorch/xla/v2.9.0/torch_xla/core/xla_model.py (matches the version in the crash traceback paths)
+
+--- candidate mechanisms -- all REASONED ONLY, none provable locally ----------
+  1. libtpu/XLA resource exhaustion (HBM OOM) during the first sync
+     why plausible: sizes: 272M bf16 params + grads + 2 Adam states + checkpointed activations, single unrolled 128-chunk graph; libtpu aborts the process natively
+  2. XLA compile-time failure of the unrolled chunkwise graph
+     why plausible: 128 chunks x 20 layers with mixed bf16/fp32 islands from the fp32 gate restore; a compile abort also kills the process without a Python traceback
+  3. a collective that never completes (all_reduce at 932 / optimizer_step) while another rank is stuck
+     why plausible: would hang, not abort; the teardown would look the same from the kernel
+  4. layout-pinned all_reduce failing XLA compilation (pin_layout=True default)
+     why plausible: documented failure mode in the torch_xla 2.9 docstring; testable by passing pin_layout=False at lines 750 and 932
+  None of these can be settled with the captured artifact: the worker
+  stderr that contained the real error is not in the saved output.
+
+--- what the next TPU run MUST capture ----------------------------------------
+  - child stderr redirected to a file (open('/kaggle/working/worker.log','w') in the worker) -- the kernel stream misses the fatal libtpu message
+  - PYTHONFAULTHANDLER=1, TORCH_SHOW_CPP_STACKTRACES=1, XLA_IR_DEBUG=1, XLA_HLO_DEBUG=1 exported before PJRT init
+  - wrap the train_worker body in try/except + traceback.print_exc() + sys.stderr.flush() so any Python-level failure is visible
+  - bisect the graph: xm.mark_step() right after model.to(device) and right after the first forward, then after backward, to find which sync dies
+  - shrink test: max_steps=1, per_device_batch=1, seq_len=1024/2048, grad checkpointing on/off -> size-dependent = OOM, size-independent = bug
+  - xr.get_memory_info(device) / xm.get_memory_info before and after the first sync to see HBM headroom
+  - try without XLA_USE_BF16=1 (cell 1 line 10) to rule the mixed bf16/fp32 islands in or out
+
+--- verdict -------------------------------------------------------------------
+  UNDETERMINED.  What is established: the current notebook reached the
+  first XLA sync of step 1 on all 8 workers, then a native fault killed a
+  worker before any Python exception could be reported, and the launcher
+  tore the pool down (SIGTERM from the kernel PID 14).

@@ -1,0 +1,1 @@
+{"tag": "g1_base_chatval", "model": "checkpoints/longctx/base_g16k", "chat_val": 3.140192, "windows": 833, "tokens": 1705984, "seconds": 13.1, "metric": "plain_ce"}

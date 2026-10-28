@@ -1,0 +1,38 @@
+{
+  "plan_version": 1,
+  "seq_len": 16384,
+  "min_free_gb": 25,
+  "stages": [
+    {
+      "name": "A1_longdocs",
+      "data_dir": "data_cache/longctx/mixA1",
+      "mode": "packed",
+      "steps": 7000,
+      "gc": false
+    },
+    {
+      "name": "A2_mixed",
+      "data_dir": "data_cache/longctx/mixA2",
+      "mode": "packed",
+      "steps": 4500,
+      "gc": false
+    },
+    {
+      "name": "A3_chat16k",
+      "data_dir": "data_cache/longctx/chat16k",
+      "mode": "packed",
+      "steps": 1500,
+      "gc": false
+    }
+  ],
+  "lr": {
+    "peak": 2e-05,
+    "min": 2e-06,
+    "warmup": 100
+  },
+  "save_steps": 1000,
+  "eval_steps": 1000,
+  "val_dir": "data_cache/longctx/val_16k_flat",
+  "min_shards": null,
+  "notes": "PLAN_v2 §4.1/§4.3: A1 7,000 (mixA1 90/10) -> A2 4,500 (mixA2 60/40) -> A3 1,500 (chat16k). 13,000 steps x 65,536 tok = 851,968,000 tokens, peak 2e-5 -> min 2e-6 cosine, warmup 100. save/eval 1,000; the in-run eval dir is the 100-row val_16k_flat monitor pack (M3-B/M4-A). Trim by §6.3: 12,000 (A1 6,800/A2 3,700/A3 1,500) or 11,100/10,100."
+}

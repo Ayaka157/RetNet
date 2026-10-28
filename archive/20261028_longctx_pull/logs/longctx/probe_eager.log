@@ -1,0 +1,213 @@
+[plan] 载入 tasks/plan_longctx_probe.json：1 段，合计 20 步，seq_len=16384[plan] 载入 tasks/plan_longctx_probe.json：1 段，合计 20 步，seq_len=16384
+
+[plan]   段 0: probe_eager -> data_cache/longctx/mixA1 (20 步)[plan]   段 0: probe_eager -> data_cache/longctx/mixA1 (20 步)
+
+chunkwise kernel: batched (FAST_CHUNKWISE=1)  ·  chunk_size=128
+chunkwise kernel: batched (FAST_CHUNKWISE=1)  ·  chunk_size=128
+loaded model from checkpoints/longctx/base_g16k (params=504.18M)
+loaded model from checkpoints/longctx/base_g16k (params=504.18M)
+[preflight] live params 504,179,896/504,179,896 = 100.00%
+[preflight] gamma n=440 min=0.1006 p50=0.9223 max=1.0000
+seq_len=16384（来自计划）
+[plan] max_steps 由计划决定：20
+[plan] 验证集固定用 /root/autodl-tmp/RetNet/data_cache/longctx/val_16k_flat（换训练语料时不换验证集，否则曲线不可比）
+[stage] 打开阶段 0「probe_eager」mode=packed rows=14503
+train rows=14503 val rows=100
+[preflight] live params 504,179,896/504,179,896 = 100.00%
+[preflight] gamma n=440 min=0.1006 p50=0.9223 max=1.0000
+seq_len=16384（来自计划）
+[plan] max_steps 由计划决定：20
+[plan] 验证集固定用 /root/autodl-tmp/RetNet/data_cache/longctx/val_16k_flat（换训练语料时不换验证集，否则曲线不可比）
+[stage] 打开阶段 0「probe_eager」mode=packed rows=14503
+train rows=14503 val rows=100
+optimizer: adamw_bnb_8bit
+DDP: find_unused_parameters = False（实测无未使用参数，关掉省开销）
+optimizer: adamw_bnb_8bit
+DDP: find_unused_parameters = False（实测无未使用参数，关掉省开销）
+[opt] --no_decay_1d 已开启：所有 1 维参数不做 weight decay
+[ctrl] 外部控制旗标 /root/autodl-tmp/RetNet/logs/ctrl.txt（当前 run）
+[plan] 热加载回调已挂：改计划文件即生效，无需重启训练
+[opt] --no_decay_1d 已开启：所有 1 维参数不做 weight decay
+[ctrl] 外部控制旗标 /root/autodl-tmp/RetNet/logs/ctrl.txt（当前 run）
+[plan] 热加载回调已挂：改计划文件即生效，无需重启训练
+[opt] 1 维参数移出 weight decay：100 个（含 gamma）
+[opt] 1 维参数移出 weight decay：100 个（含 gamma）
+[slab] backward-hook audit armed on 140 tensors (140 params, 1920 slabs)
+[plan] save_steps -> 1000000
+[plan] eval_steps -> 1000000
+[plan] 计划 tasks/plan_longctx_probe.json：1 段，共 20 步
+[plan]   0. probe_eager             20 步  data_cache/longctx/mixA1
+[plan] step 0 切到第 0 段语料 「probe_eager」（data_cache/longctx/mixA1，预算 20 步，gc=False）
+[slab] backward-hook audit armed on 140 tensors (140 params, 1920 slabs)
+[plan] save_steps -> 1000000
+[plan] eval_steps -> 1000000
+[plan] 计划 tasks/plan_longctx_probe.json：1 段，共 20 步
+[plan]   0. probe_eager             20 步  data_cache/longctx/mixA1
+[plan] step 0 切到第 0 段语料 「probe_eager」（data_cache/longctx/mixA1，预算 20 步，gc=False）
+[plan] step 0 真实 LR = 4.000e-06 (peak 2.0e-05, total 20 步)
+[plan] step 0 真实 LR = 4.000e-06 (peak 2.0e-05, total 20 步)
+[ctrl] 外部控制旗标 /root/autodl-tmp/RetNet/logs/ctrl.txt（当前 run）
+task: longctx_probe_eager  precision=bf16 mode=chunkwise max_steps=0 batch=2 resume=False
+   model: checkpoints/longctx/base_g16k
+   data : 
+   out  : checkpoints/longctx/probe_eager
+[opt] RETNET_FAST_CHUNKWISE=1（批量 chunkwise）
+[opt] compile=false
+[opt] grad_accum=1 optim=adamw_bnb_8bit grad_checkpoint=False
+
+[train] /root/miniconda3/bin/python -m torch.distributed.run --nproc_per_node 2 --master_port 29522 --model_dir checkpoints/longctx/base_g16k --output_dir checkpoints/longctx/probe_eager --plan tasks/plan_longctx_probe.json --batch_size 2 --mode chunkwise --chunk_size 128 --precision bf16 --seed 1234 --eval_batches 40 --eval_batch_mult 1 --save_total_limit 1 --weight_decay 0.1 --max_grad_norm 1.0 --dataloader_workers 0 --no-compile --grad_accum 1 --optim adamw_bnb_8bit --no_decay_1d
+[exit] rc=1
+[FAIL] 训练进程以 rc=1 结束 —— 视为失败（日志里没有 TRAINING DONE）
+
+
+*****************************************
+Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+*****************************************
+
+  0%|          | 0/20 [00:00<?, ?it/s]
+  5%|▌         | 1/20 [00:01<00:36,  1.89s/it][rank1]: Traceback (most recent call last):
+[rank1]:   File "/root/autodl-tmp/RetNet/retnet_hf/train.py", line 918, in <module>
+[rank1]:     main()
+[rank1]:   File "/root/autodl-tmp/RetNet/retnet_hf/train.py", line 907, in main
+[rank1]:     trainer.train(resume_from_checkpoint=resume_arg)
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/transformers/trainer.py", line 2325, in train
+[rank1]:     return inner_training_loop(
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/transformers/trainer.py", line 2674, in _inner_training_loop
+[rank1]:     tr_loss_step = self.training_step(model, inputs, num_items_in_batch)
+[rank1]:                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/transformers/trainer.py", line 4020, in training_step
+[rank1]:     loss = self.compute_loss(model, inputs, num_items_in_batch=num_items_in_batch)
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/transformers/trainer.py", line 4110, in compute_loss
+[rank1]:     outputs = model(**inputs)
+[rank1]:               ^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1773, in _wrapped_call_impl
+[rank1]:     return self._call_impl(*args, **kwargs)
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1784, in _call_impl
+[rank1]:     return forward_call(*args, **kwargs)
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/parallel/distributed.py", line 1648, in forward
+[rank1]:     else self._run_ddp_forward(*inputs, **kwargs)
+[rank1]:          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/parallel/distributed.py", line 1474, in _run_ddp_forward
+[rank1]:     return self.module(*inputs, **kwargs)  # type: ignore[index]
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1773, in _wrapped_call_impl
+[rank1]:     return self._call_impl(*args, **kwargs)
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1784, in _call_impl
+[rank1]:     return forward_call(*args, **kwargs)
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/accelerate/utils/operations.py", line 943, in forward
+[rank1]:     return model_forward(*args, **kwargs)
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/accelerate/utils/operations.py", line 931, in __call__
+[rank1]:     return convert_to_fp32(self.model_forward(*args, **kwargs))
+[rank1]:                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/amp/autocast_mode.py", line 44, in decorate_autocast
+[rank1]:     return func(*args, **kwargs)
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/autodl-tmp/RetNet/retnet_hf/modeling_retnet.py", line 622, in forward
+[rank1]:     loss = _chunked_weighted_ce(logits, labels, wcodes,
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/autodl-tmp/RetNet/retnet_hf/modeling_retnet.py", line 439, in _chunked_weighted_ce
+[rank1]:     ce = F.cross_entropy(flat_logits[s:e].float(), flat_labels[s:e], reduction="none")
+[rank1]:          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/functional.py", line 3462, in cross_entropy
+[rank1]:     return torch._C._nn.cross_entropy_loss(
+[rank1]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.44 GiB. GPU 1 has a total capacity of 94.97 GiB of which 1.19 GiB is free. Including non-PyTorch memory, this process has 93.78 GiB memory in use. Of the allocated memory 90.14 GiB is allocated by PyTorch, and 2.78 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+[rank0]: Traceback (most recent call last):
+[rank0]:   File "/root/autodl-tmp/RetNet/retnet_hf/train.py", line 918, in <module>
+[rank0]:     main()
+[rank0]:   File "/root/autodl-tmp/RetNet/retnet_hf/train.py", line 907, in main
+[rank0]:     trainer.train(resume_from_checkpoint=resume_arg)
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/transformers/trainer.py", line 2325, in train
+[rank0]:     return inner_training_loop(
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/transformers/trainer.py", line 2674, in _inner_training_loop
+[rank0]:     tr_loss_step = self.training_step(model, inputs, num_items_in_batch)
+[rank0]:                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/transformers/trainer.py", line 4020, in training_step
+[rank0]:     loss = self.compute_loss(model, inputs, num_items_in_batch=num_items_in_batch)
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/transformers/trainer.py", line 4110, in compute_loss
+[rank0]:     outputs = model(**inputs)
+[rank0]:               ^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1773, in _wrapped_call_impl
+[rank0]:     return self._call_impl(*args, **kwargs)
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1784, in _call_impl
+[rank0]:     return forward_call(*args, **kwargs)
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/parallel/distributed.py", line 1648, in forward
+[rank0]:     else self._run_ddp_forward(*inputs, **kwargs)
+[rank0]:          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/parallel/distributed.py", line 1474, in _run_ddp_forward
+[rank0]:     return self.module(*inputs, **kwargs)  # type: ignore[index]
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1773, in _wrapped_call_impl
+[rank0]:     return self._call_impl(*args, **kwargs)
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1784, in _call_impl
+[rank0]:     return forward_call(*args, **kwargs)
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/accelerate/utils/operations.py", line 943, in forward
+[rank0]:     return model_forward(*args, **kwargs)
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/accelerate/utils/operations.py", line 931, in __call__
+[rank0]:     return convert_to_fp32(self.model_forward(*args, **kwargs))
+[rank0]:                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/amp/autocast_mode.py", line 44, in decorate_autocast
+[rank0]:     return func(*args, **kwargs)
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/autodl-tmp/RetNet/retnet_hf/modeling_retnet.py", line 622, in forward
+[rank0]:     loss = _chunked_weighted_ce(logits, labels, wcodes,
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/autodl-tmp/RetNet/retnet_hf/modeling_retnet.py", line 439, in _chunked_weighted_ce
+[rank0]:     ce = F.cross_entropy(flat_logits[s:e].float(), flat_labels[s:e], reduction="none")
+[rank0]:          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/root/miniconda3/lib/python3.12/site-packages/torch/nn/functional.py", line 3462, in cross_entropy
+[rank0]:     return torch._C._nn.cross_entropy_loss(
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.44 GiB. GPU 0 has a total capacity of 94.97 GiB of which 1.19 GiB is free. Including non-PyTorch memory, this process has 93.78 GiB memory in use. Of the allocated memory 90.14 GiB is allocated by PyTorch, and 2.78 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+
+  5%|▌         | 1/20 [00:02<00:56,  2.99s/it]
+[rank0]:[W1028 00:47:21.015273508 ProcessGroupNCCL.cpp:1538] Warning: WARNING: destroy_process_group() was not called before program exit, which can leak resources. For more info, please see https://pytorch.org/docs/stable/distributed.html#shutdown (function operator())
+W1028 00:47:21.986000 202789 site-packages/torch/distributed/elastic/multiprocessing/api.py:900] Sending process 202854 closing signal SIGTERM
+E1028 00:47:22.351000 202789 site-packages/torch/distributed/elastic/multiprocessing/api.py:874] failed (exitcode: 1) local_rank: 1 (pid: 202855) of binary: /root/miniconda3/bin/python
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/root/miniconda3/lib/python3.12/site-packages/torch/distributed/run.py", line 905, in <module>
+    main()
+  File "/root/miniconda3/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py", line 357, in wrapper
+    return f(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^
+  File "/root/miniconda3/lib/python3.12/site-packages/torch/distributed/run.py", line 901, in main
+    run(args)
+  File "/root/miniconda3/lib/python3.12/site-packages/torch/distributed/run.py", line 892, in run
+    elastic_launch(
+  File "/root/miniconda3/lib/python3.12/site-packages/torch/distributed/launcher/api.py", line 143, in __call__
+    return launch_agent(self._config, self._entrypoint, list(args))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/miniconda3/lib/python3.12/site-packages/torch/distributed/launcher/api.py", line 277, in launch_agent
+    raise ChildFailedError(
+torch.distributed.elastic.multiprocessing.errors.ChildFailedError: 
+============================================================
+retnet_hf/train.py FAILED
+------------------------------------------------------------
+Failures:
+  <NO_OTHER_FAILURES>
+------------------------------------------------------------
+Root Cause (first observed failure):
+[0]:
+  time      : 2026-10-28_00:47:21
+  host      : localhost
+  rank      : 1 (local_rank: 1)
+  exitcode  : 1 (pid: 202855)
+  error_file: <N/A>
+  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html
+============================================================

@@ -1,0 +1,29 @@
+{
+  "architectures": [
+    "RetNetForCausalLM"
+  ],
+  "checkpoint_layers": -1,
+  "chunk_size": 128,
+  "d_model": 1408,
+  "dropout": 0.1,
+  "dtype": "float32",
+  "embed_scale": 27.712812921102035,
+  "ffn_dim": 2816,
+  "gla_groups": 1,
+  "gla_layers": null,
+  "gla_rank": 0,
+  "growth_old_dim": 768,
+  "mode": "chunkwise",
+  "model_type": "retnet_hf",
+  "norm_eps": 1e-05,
+  "num_heads": 22,
+  "num_layers": 20,
+  "prompt_loss_weight": 0.1,
+  "tie_weights": true,
+  "transformers_version": "4.57.6",
+  "use_gla": true,
+  "use_growth_ln": true,
+  "use_swiglu": false,
+  "value_dim": 2816,
+  "vocab_size": 20000
+}

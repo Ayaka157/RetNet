@@ -1,0 +1,112 @@
+==============================================================================
+[SWEEP  dtype-less tensor constructors in cells 1/2/4/5/6]
+command : python repro_sweep.py
+cwd     : E:\Workspaces\RetNet\Kaggle\_verify
+python  : 3.13.7  torch=2.10.0+cu128
+notebook: 202610011026.ipynb sha256=39c42904d3ddaf85feceb815
+cell4   : 202610011026.ipynb::cell4 (lines=992) sha256=0988426a50978413b501373e
+          source read straight from the .ipynb JSON, executed UNMODIFIED
+==============================================================================
+cell 4 executed; torch.get_default_dtype() = torch.bfloat16
+
+--- part 1: dtype-inference facts, measured on this torch ---------------------
+  torch.arange(8)                                -> torch.int64      INT (immune)
+  torch.arange(8, device='cpu')                  -> torch.int64      INT (immune)
+  torch.arange(0.0, 8.0)                         -> torch.bfloat16   bf16 (POISONED default)
+  torch.linspace(0, 1, 4)                        -> torch.bfloat16   bf16 (POISONED default)
+  torch.zeros(4)                                 -> torch.bfloat16   bf16 (POISONED default)
+  torch.zeros((), device='cpu')                  -> torch.bfloat16   bf16 (POISONED default)
+  torch.ones(4)                                  -> torch.bfloat16   bf16 (POISONED default)
+  torch.full((4,), 0.1)                          -> torch.bfloat16   bf16 (POISONED default)
+  torch.empty(4)                                 -> torch.bfloat16   bf16 (POISONED default)
+  torch.eye(2)                                   -> torch.bfloat16   bf16 (POISONED default)
+  torch.rand(4)                                  -> torch.bfloat16   bf16 (POISONED default)
+  torch.randn(4)                                 -> torch.bfloat16   bf16 (POISONED default)
+  torch.randint(0, 4, (2,))                      -> torch.int64      INT (immune)
+  torch.tensor(1)                                -> torch.int64      INT (immune)
+  torch.tensor(1.0)                              -> torch.bfloat16   bf16 (POISONED default)
+  torch.tensor(float('nan'))                     -> torch.bfloat16   bf16 (POISONED default)
+  torch.tensor([1, 2])                           -> torch.int64      INT (immune)
+  torch.multinomial(torch.ones(3), 1)            -> torch.int64      INT (immune)
+  torch.arange(0, 512, dtype=torch.bfloat16)[257] -> torch.bfloat16   bf16 (POISONED default)
+  => torch.set_default_dtype(bf16) affects only FLOATING factories;
+     integer-input factories (arange/tensor/randint) stay int64.
+
+--- part 2: source sweep of every constructor call in the cell files ----------
+  cell4:83    arange     explicit dtype= OK
+      gamma = 1.0 - torch.pow(2.0, -5.0 - torch.arange(num_heads, dtype=torch.float32))
+  cell4:95    linspace   explicit dtype= OK
+      inv_freq = 1.0 / (10000.0 ** torch.linspace(0.0, 1.0, steps=self.key_dim // 2, dtype=torch.float32))
+  cell4:120   arange     explicit dtype= OK
+      position = torch.arange(offset, offset + length, device=device, dtype=dtype)
+  cell4:148   arange     integer args -> int64 (immune)
+      idx = torch.arange(length, device=device)
+  cell4:168   arange     integer args -> int64 (immune)
+      idx = torch.arange(tgt_len, device=k.device)
+  cell4:181   zeros      explicit dtype= OK
+      state = torch.zeros(bsz, self.num_heads, key_dim, value_head_dim, device=q.device, dtype=q.dtype)
+  cell4:207   zeros      explicit dtype= OK
+      state = torch.zeros( bsz, self.num_heads, key_dim, v.shape[-1], device=q.device, dtype=torch.bfloat16)
+  cell4:218   arange     explicit dtype= OK
+      rel = torch.arange(chunk_size, device=q.device, dtype=torch.float32)
+  cell4:304   full       DEFAULT DTYPE (bf16 at runtime)
+      self.gamma_new = nn.Parameter(torch.full((new_dim - old_dim,), gamma_new))
+  cell4:305   full       DEFAULT DTYPE (bf16 at runtime)
+      self.beta_new = nn.Parameter(torch.full((new_dim - old_dim,), beta_new))
+  cell4:469   zeros_like explicit dtype= OK
+      w = torch.zeros_like(wcodes, dtype=torch.float32)
+  cell4:470   ones_like  inherits input dtype
+      w = torch.where(wcodes == 1, torch.ones_like(w), w)
+  cell4:471   full_like  inherits input dtype
+      w = torch.where(wcodes == 2, torch.full_like(w, self.config.prompt_loss_weight), w)
+  cell4:472   ones_like  inherits input dtype
+      w = torch.where(wcodes == 3, torch.ones_like(w), w)
+  cell4:531   zeros_like inherits input dtype
+      filtered = torch.zeros_like(probs)
+  cell4:544   tensor     explicit dtype= OK
+      next_token = torch.tensor([[next_id]], device=device, dtype=torch.long)
+  cell4:550   tensor     explicit dtype= OK
+      return torch.tensor([generated], device=device, dtype=torch.long)
+  cell4:729   zeros      explicit dtype= OK
+      total_loss = torch.zeros((), device=device, dtype=torch.float32)
+  cell4:746   tensor     DEFAULT DTYPE (bf16 at runtime)
+      mean_loss = torch.tensor(float("nan"), device=device)
+  cell4:904   zeros      explicit dtype= OK
+      step_loss = torch.zeros((), device=device, dtype=torch.float32)
+
+--- part 3: which swept sites are actually poisoned at runtime? ---------------
+  Every site marked 'DEFAULT DTYPE (bf16 at runtime)' was executed with
+  the real cell-4 namespace where possible:
+  cell4:304 torch.full((new_dim-old_dim,), gamma_new)        -> torch.bfloat16
+  cell4:305 torch.full((new_dim-old_dim,), beta_new)         -> torch.bfloat16
+  cell4:97  inv_freq ... .to(torch.bfloat16)                 -> torch.bfloat16
+  cell4:120 torch.arange(..., dtype=dtype) with dtype=bf16   -> torch.bfloat16
+  cell4:148 torch.arange(length, device=device)              -> torch.int64
+  cell4:168 torch.arange(tgt_len, device=k.device)           -> torch.int64
+  cell4:746 torch.tensor(float('nan'), device=device)        -> torch.bfloat16
+
+  benign default-dtype sites (value is exactly representable):
+    GrowthLayerNorm.gamma_new = 1.0 (bf16 exact), beta_new = 0.0 (bf16 exact)
+    nn.LayerNorm/nn.Linear/GroupNorm weights initialised to 1.0/0.0 are
+    also exactly representable; the 'poisoning' only bites on values with
+    more than 8 significand bits (arbitrary init or loaded fp32 weights).
+
+--- part 4: extra default-dtype-sensitive, non-constructor APIs ---------------
+  cell4:83  torch.pow(2.0, -5.0 - arange(..., dtype=torch.float32)) explicit fp32 OK
+  cell4:469 torch.zeros_like(wcodes, dtype=torch.float32)        explicit fp32 OK
+  cell4:470 torch.ones_like(w)  (w is fp32)                      inherits fp32 OK
+  cell4:471 torch.full_like(w, prompt_loss_weight)               inherits fp32 OK
+  cell4:729 torch.zeros((), dtype=torch.float32)                 explicit fp32 OK
+  cell4:904 torch.zeros((), dtype=torch.float32)                 explicit fp32 OK
+  cell4:519 logits[0, id] = -torch.inf  (bf16 logits)            bf16 holds -inf OK
+  cell4:156 mask.clamp_min(1e-8) on a bf16 mask                  bf16 resolves 1e-8 (rel err ~0.4%)
+  cell4:209/211 state built/cast to torch.bfloat16 (hard-coded)  REASONED: forces bf16 even for an fp32 caller
+  cell4:222-226 chunk masks cast to torch.bfloat16 (hard-coded)  REASONED: same class, no crash at bf16
+
+--- verdict -------------------------------------------------------------------
+  Poisoned by the bf16 default dtype in the CURRENT cell 4:
+    * line 120 _rotations position arange (D2)  -- PROVEN, huge impact
+    * line 97  inv_freq registered as bf16 (D2) -- PROVEN, small impact
+    * line 746 evaluate NaN tensor (D5)         -- PROVEN, no impact
+    * lines 304/305 GrowthLayerNorm params      -- PROVEN, exact values
+  NOT poisoned (refuted): lines 148 and 168 (integer arange -> int64).

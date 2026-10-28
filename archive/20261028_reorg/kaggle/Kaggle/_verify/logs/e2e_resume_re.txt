@@ -1,0 +1,45 @@
+==============================================================================
+[E2E  train_worker() on CPU]
+command : python run_tiny_train.py resume-re
+cwd     : E:\Workspaces\RetNet\Kaggle\_verify
+python  : 3.13.7  torch=2.10.0+cu128
+notebook: 202610011026.ipynb sha256=39c42904d3ddaf85feceb815
+cell4   : 202610011026.ipynb::cell4 (lines=992) sha256=0988426a50978413b501373e
+          source read straight from the .ipynb JSON, executed UNMODIFIED
+==============================================================================
+[harness] injected `re` into the cell-4 namespace to get past D1 (this is the 0909 fix, applied in memory only)
+[XLA] world_size=1 device=cpu model_mode=chunkwise batch/device=2
+[resume] checkpoint=checkpoint-6 step=6
+[eval] step=     9 loss=5.55514
+[train] step=    10 loss=5.54629 lr=1.100e-05 elapsed=0.1m
+[done] saved Hugging Face model to E:\Workspaces\RetNet\Kaggle\_verify\_sandbox\e2e_out (best_eval_loss=5.55514)
+
+[e2e] elapsed 3.1s  status=OK
+
+--- output directory contents -------------------------------------------------
+  checkpoint-10            dir with 1 entries
+  checkpoint-8             dir with 1 entries
+  checkpoint-9             dir with 1 entries
+  config.json              527 bytes
+  model.safetensors        235384 bytes
+  checkpoints on disk: ['checkpoint-8', 'checkpoint-9', 'checkpoint-10']
+  loading training.pt with torch.load(map_location='cpu') ...
+    keys=['best_eval_loss', 'config', 'model', 'optimizer', 'scheduler', 'step']
+    step=10 best_eval_loss=5.5551438331604
+    model tensors=42 optimizer param_groups=2 optimizer state entries=41
+    scheduler keys=['_get_lr_called_within_step', '_is_initial', '_last_lr', '_step_count', 'base_lrs', 'last_epoch', 'lr_lambdas', 'min_lr_ratio', 'total_steps', 'warmup_steps']
+    config snapshot keys=18
+
+--- final HF export (line 981 model.save_pretrained with tied weights) --------
+  model.safetensors has 41 tensors
+  has lm_head.weight: False   has embedding.weight: True   (tied weight deduplication)
+  blocks.0.msr.gamma dtype in the export = F32
+  from_pretrained round trip: 42 state_dict entries
+  tied: lm_head.weight is embedding.weight -> True
+  gamma dtype after reload = torch.float32, #==1.0 = 0/4
+
+--- summary -------------------------------------------------------------------
+  mode=resume-re status=OK
+  resume past D1 works: _load_checkpoint -> model/optimizer/scheduler
+  all load (2-group optimizer matches), training continues from the
+  saved step (D9 not reproducible on the notebook's own path).

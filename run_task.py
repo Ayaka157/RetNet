@@ -4,17 +4,19 @@ Standardizes RetNet SFT launches into ONE config file + ONE command.  The
 config defines model, data, precision, optimizer, schedule, checkpoints, and
 optional post-training steps.  Run via:
 
-    python run_task.py --config tasks/v10_272m.json           # run (or resume)
-    python run_task.py --config tasks/v10_272m.json --status  # show last loss
-    python run_task.py --config tasks/v10_272m.json --dry     # validate only
-    python run_task.py --config tasks/v10_272m.json --monitor # tail loss live
+    python run_task.py --config tasks/repair_v21_r1.json           # run (or resume)
+    python run_task.py --config tasks/repair_v21_r1.json --status  # show last loss
+    python run_task.py --config tasks/repair_v21_r1.json --dry     # validate only
+    python run_task.py --config tasks/repair_v21_r1.json --monitor # tail loss live
 
-Config schema (all optional except model_dir/data_dir/output_dir):
+Config schema (all optional except model_dir/output_dir; with a ``plan`` file the
+stages/steps/data dirs come from the plan and data_dir/max_steps are not required):
 {
-  "name": "v10_272m",
-  "model_dir": "checkpoints/retnet_272m_rp",
-  "data_dir": "data_cache/chat_pack_v10",
-  "output_dir": "checkpoints/retnet_272m_v10",
+  "name": "repair_v21_r1",
+  "model_dir": "checkpoints/repair_v21/revived_g1",
+  "output_dir": "checkpoints/repair_v21/run1",
+  "plan": "tasks/plan_repair_r1.json",   // optional; R1 heal+main plan
+  "data_dir": "data_cache/chat_pack_v13", // ignored when "plan" is set
   "precision": "fp32",            // bf16 | fp16 | fp32
   "mode": "chunkwise",            // parallel | chunkwise
   "chunk_size": 64,
@@ -80,7 +82,7 @@ DEFAULTS = {
     "restart_wait_min": 10,
     "nproc": 1,              # >1 时走 torch.distributed.run（多卡 DDP）
     "master_port": 29500,
-    "train_script": "retnet_hf/train.py",  # override for forks (e.g. retnet_hf_fp16/train.py)
+    "train_script": "retnet_hf/train.py",  # override for a forked train loop
 }
 
 

@@ -1,0 +1,9 @@
+2026-10-28T03:53:52+08:00 [post] run finished
+2026-10-28T03:58:25+08:00 [post] G4 all:  [eval] lc_g4: done in 270.9s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl 
+2026-10-28T04:02:59+08:00 [post] G4 dev: [eval] lc_g4_dev: done in 272.5s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl
+2026-10-28T04:03:42+08:00 [post] two-arm baseline refresh retnet_500m_repair_heldout: [eval] g1fix_retnet_500m_repair_heldout_eval: done in 41.0s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl
+2026-10-28T04:04:25+08:00 [post] two-arm baseline refresh base_g16k: [eval] g1fix_base_g16k_eval: done in 41.0s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl
+2026-10-28T04:06:25+08:00 [post] G4 gamma-revert:  [eval] lc_g4_gammarevert: done in 118.1s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl 
+2026-10-28T04:06:42+08:00 [post] final chat-val: {"tag": "lc_final_chatval", "model": "checkpoints/longctx/run1", "chat_val": 2.619307, "windows": 833, "tokens": 1705984, "seconds": 13.1, "metric": "plain_ce"}
+2026-10-28T04:06:48+08:00 [post] export check: TypeError: Object of type bool is not JSON serializable
+2026-10-28T04:06:48+08:00 [post] POST_RUN DONE free=16G

@@ -1,0 +1,31 @@
+{
+  "name": "longctx_run8k",
+  "model_dir": "checkpoints/longctx/base_g16k_8k",
+  "output_dir": "checkpoints/longctx/run1_8k",
+  "plan": "tasks/plan_longctx_8k.json",
+  "nproc": 2,
+  "master_port": 29521,
+  "precision": "bf16",
+  "mode": "chunkwise",
+  "chunk_size": 128,
+  "batch_size": 4,
+  "grad_accum": 1,
+  "dataloader_workers": 0,
+  "optim": "adamw_bnb_8bit",
+  "grad_checkpoint": false,
+  "compile": true,
+  "compile_mode": "max-autotune-no-cudagraphs",
+  "fast_chunkwise": true,
+  "no_decay_1d": true,
+  "eval_batch_mult": 1,
+  "save_total_limit": 4,
+  "seed": 1234,
+  "resume": false,
+  "auto_restart_max": 0,
+  "restart_wait_min": 3,
+  "_comment": [
+    "§6.3 8 k fallback (R16 < 1.05 it/s): seq 8,192, batch 4/GPU -> 65,536 tok/step,",
+    "14,480 steps = 0.949 B tokens. Rebuild packs at --seq-len 8192 first.",
+    "base_g16k_8k = the same calibrated C1 base (pack width does not change the weights)."
+  ]
+}

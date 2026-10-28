@@ -1,0 +1,23 @@
+{
+ "plan_version": 1,
+ "seq_len": 2048,
+ "min_free_gb": 30,
+ "stages": [
+  {
+   "name": "gla_r2",
+   "data_dir": "data_cache/repair_anneal",
+   "mode": "flat",
+   "steps": 763,
+   "gc": false,
+   "min_shards": 30
+  }
+ ],
+ "lr": {
+  "peak": 5e-06,
+  "min": 5e-06,
+  "warmup": 0
+ },
+ "save_steps": 763,
+ "eval_steps": 763,
+ "val_dir": "data_cache/val_pack"
+}

@@ -1,0 +1,7077 @@
+{
+ "cmd": "audit",
+ "revived": "logs\\repair_v21_planner\\revived",
+ "seq": 128,
+ "steps": 5,
+ "lr": 0.0001,
+ "device": "cpu",
+ "hist": [
+  {
+   "step": 1,
+   "loss": 3.9456300735473633,
+   "grad_none": 0,
+   "grad_zero": 72,
+   "grad_nonfinite": 0,
+   "grad_norm": 28.360897064208984,
+   "nonzero": 296510377,
+   "total": 504179896,
+   "nonzero_ratio": 0.5881043241755914,
+   "dead_slabs": 868,
+   "dead_slab_params": 210501632
+  },
+  {
+   "step": 2,
+   "loss": 2.7204062938690186,
+   "grad_none": 0,
+   "grad_zero": 0,
+   "grad_nonfinite": 0,
+   "grad_norm": 50.92789840698242,
+   "nonzero": 411331753,
+   "total": 504179896,
+   "nonzero_ratio": 0.8158432263233281,
+   "dead_slabs": 0,
+   "dead_slab_params": 0
+  },
+  {
+   "step": 3,
+   "loss": 1.3174370527267456,
+   "grad_none": 0,
+   "grad_zero": 0,
+   "grad_nonfinite": 0,
+   "grad_norm": 17.618986129760742,
+   "nonzero": 504179896,
+   "total": 504179896,
+   "nonzero_ratio": 1.0,
+   "dead_slabs": 0,
+   "dead_slab_params": 0
+  },
+  {
+   "step": 4,
+   "loss": 0.42363840341567993,
+   "grad_none": 0,
+   "grad_zero": 0,
+   "grad_nonfinite": 0,
+   "grad_norm": 10.889026641845703,
+   "nonzero": 504179894,
+   "total": 504179896,
+   "nonzero_ratio": 0.9999999960331619,
+   "dead_slabs": 0,
+   "dead_slab_params": 0
+  },
+  {
+   "step": 5,
+   "loss": 0.05233689770102501,
+   "grad_none": 0,
+   "grad_zero": 0,
+   "grad_nonfinite": 0,
+   "grad_norm": 3.048917055130005,
+   "nonzero": 504179896,
+   "total": 504179896,
+   "nonzero_ratio": 1.0,
+   "dead_slabs": 0,
+   "dead_slab_params": 0
+  }
+ ],
+ "slab_hist": [
+  {
+   "step": 1,
+   "dead_slabs": 868,
+   "dead_params": 210501632,
+   "slabs": [
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.0.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.0.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.0.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.0.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.0.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.1.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.1.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.1.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.1.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.1.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.2.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.2.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.2.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.2.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.2.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.3.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.3.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.3.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.3.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.3.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.4.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.4.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.4.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.4.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.4.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.5.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.5.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.5.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.5.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.5.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.6.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.6.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.6.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.6.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.6.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.7.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.7.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.7.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.7.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.7.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.8.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.8.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.8.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.8.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.8.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.9.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.9.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.9.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.9.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.9.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.10.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.10.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.10.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.10.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.10.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.11.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.11.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.11.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.11.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.11.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.12.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.12.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.12.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.12.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.12.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.13.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.13.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.13.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.13.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.13.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.14.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.14.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.14.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.14.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.14.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.15.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.15.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.15.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.15.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.15.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.16.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.16.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.16.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.16.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.16.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      768,
+      832
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      832,
+      896
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      896,
+      960
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      960,
+      1024
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      1536,
+      1664
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      1664,
+      1792
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      1792,
+      1920
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      1920,
+      2048
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.17.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.17.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.17.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.17.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.17.ffn.0.weight",
+     "rows": [
+      1536,
+      2816
+     ],
+     "params": 1802240
+    },
+    {
+     "tensor": "blocks.18.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.18.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.18.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.18.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.18.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.18.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.18.ffn.0.weight",
+     "rows": [
+      2048,
+      2816
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.19.msr.q_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.q_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.q_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.q_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.q_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.q_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.k_proj.weight",
+     "rows": [
+      1024,
+      1088
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.k_proj.weight",
+     "rows": [
+      1088,
+      1152
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.k_proj.weight",
+     "rows": [
+      1152,
+      1216
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.k_proj.weight",
+     "rows": [
+      1216,
+      1280
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.k_proj.weight",
+     "rows": [
+      1280,
+      1344
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.k_proj.weight",
+     "rows": [
+      1344,
+      1408
+     ],
+     "params": 90112
+    },
+    {
+     "tensor": "blocks.19.msr.v_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.v_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.v_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.v_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.v_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.v_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.g_proj.weight",
+     "rows": [
+      2048,
+      2176
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.g_proj.weight",
+     "rows": [
+      2176,
+      2304
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.g_proj.weight",
+     "rows": [
+      2304,
+      2432
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.g_proj.weight",
+     "rows": [
+      2432,
+      2560
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.g_proj.weight",
+     "rows": [
+      2560,
+      2688
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.g_proj.weight",
+     "rows": [
+      2688,
+      2816
+     ],
+     "params": 180224
+    },
+    {
+     "tensor": "blocks.19.msr.out_proj.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.19.msr.out_proj.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.19.ffn.2.weight",
+     "rows": [
+      768,
+      1024
+     ],
+     "params": 720896
+    },
+    {
+     "tensor": "blocks.19.ffn.2.weight",
+     "rows": [
+      1024,
+      1408
+     ],
+     "params": 1081344
+    },
+    {
+     "tensor": "blocks.19.ffn.0.weight",
+     "rows": [
+      2048,
+      2816
+     ],
+     "params": 1081344
+    }
+   ]
+  },
+  {
+   "step": 2,
+   "dead_slabs": 0,
+   "dead_params": 0,
+   "slabs": []
+  },
+  {
+   "step": 3,
+   "dead_slabs": 0,
+   "dead_params": 0,
+   "slabs": []
+  },
+  {
+   "step": 4,
+   "dead_slabs": 0,
+   "dead_params": 0,
+   "slabs": []
+  },
+  {
+   "step": 5,
+   "dead_slabs": 0,
+   "dead_params": 0,
+   "slabs": []
+  }
+ ],
+ "first_step_zero_grad": [
+  "blocks.0.norm1.gamma_new",
+  "blocks.0.norm1.beta_new",
+  "blocks.0.norm2.gamma_new",
+  "blocks.0.norm2.beta_new",
+  "blocks.1.norm1.gamma_new",
+  "blocks.1.norm1.beta_new",
+  "blocks.1.norm2.gamma_new",
+  "blocks.1.norm2.beta_new",
+  "blocks.2.norm1.gamma_new",
+  "blocks.2.norm1.beta_new",
+  "blocks.2.norm2.gamma_new",
+  "blocks.2.norm2.beta_new",
+  "blocks.3.norm1.gamma_new",
+  "blocks.3.norm1.beta_new",
+  "blocks.3.norm2.gamma_new",
+  "blocks.3.norm2.beta_new",
+  "blocks.4.norm1.gamma_new",
+  "blocks.4.norm1.beta_new",
+  "blocks.4.norm2.gamma_new",
+  "blocks.4.norm2.beta_new"
+ ],
+ "survivor_zero_grad": [],
+ "survivor_count": 0,
+ "woken_dir": ""
+}

@@ -1,0 +1,11 @@
+[ctrl] 外部控制旗标 /root/autodl-tmp/RetNet/logs/ctrl.txt（当前 run）
+task: longctx_run  precision=bf16 mode=chunkwise max_steps=0 batch=2 resume=False
+   model: checkpoints/longctx/base_g16k
+   data : 
+   out  : checkpoints/longctx/run1
+[opt] RETNET_FAST_CHUNKWISE=1（批量 chunkwise）
+[opt] torch.compile 可用（triton 3.4.0）
+[opt] grad_accum=1 optim=adamw_bnb_8bit grad_checkpoint=False
+
+[cmd]
+/root/miniconda3/bin/python -m torch.distributed.run --nproc_per_node 2 --master_port 29520 retnet_hf/train.py --model_dir checkpoints/longctx/base_g16k --output_dir checkpoints/longctx/run1 --plan tasks/plan_longctx.json --batch_size 2 --mode chunkwise --chunk_size 128 --precision bf16 --seed 1234 --eval_batches 40 --eval_batch_mult 1 --save_total_limit 4 --weight_decay 0.1 --max_grad_norm 1.0 --dataloader_workers 0 --compile_mode max-autotune-no-cudagraphs --grad_accum 1 --optim adamw_bnb_8bit --no_decay_1d

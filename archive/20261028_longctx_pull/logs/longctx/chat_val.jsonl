@@ -1,0 +1,3 @@
+{"tag": "g1_cend_chatval", "model": "checkpoints/retnet_500m_repair_heldout", "chat_val": 3.106365, "windows": 833, "tokens": 1705984, "seconds": 13.1, "metric": "plain_ce"}
+{"tag": "g1_base_chatval", "model": "checkpoints/longctx/base_g16k", "chat_val": 3.140192, "windows": 833, "tokens": 1705984, "seconds": 13.1, "metric": "plain_ce"}
+{"tag": "lc_final_chatval", "model": "checkpoints/longctx/run1", "chat_val": 2.619307, "windows": 833, "tokens": 1705984, "seconds": 13.1, "metric": "plain_ce"}

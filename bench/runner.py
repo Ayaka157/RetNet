@@ -29,7 +29,7 @@ single-row one: a ~1e-6 logit difference flips an occasional multinomial draw
 and the reply then diverges (measured: 8 of 107 items on a stride-97 slice).
 
 ``--batch`` therefore defaults to **1** — bit-exact, reproducible, and directly
-comparable with ``bench_v2`` and ``play.py``.  ``--batch 16`` is available when
+comparable with the archived ``bench_v2``/``play.py``.  ``--batch 16`` is available when
 a run needs to be ~1.5x faster and a small numerical deviation is acceptable;
 the report records which mode produced it.
 """

@@ -9,7 +9,7 @@ The corpus packs dialogue with::
     助手：
 
 ``retnet/chat.py`` is the single implementation used by training *and* by
-``scripts/bench_v2.py`` at generation time; the benchmark must keep using it or
+``scripts/bench_v3.py`` at generation time; the benchmark must keep using it or
 the numbers stop being comparable.  What it does not offer is a way to know how
 long a prompt will be *before* a tokenizer is available — and the 长上下文
 category is defined by character depth.  These helpers reproduce the exact same

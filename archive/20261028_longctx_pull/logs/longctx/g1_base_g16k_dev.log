@@ -1,0 +1,26 @@
+[eval] load checkpoints/longctx/base_g16k dev=cuda weights=bf16 γ=torch.float32 live=1.000000 (1.9s)
+[eval] criterion chinese_fineweb_edu_v2     loss=2.8503 windows=928
+[eval] criterion cosmopedia                 loss=1.6650 windows=395
+[eval] criterion fineweb_edu                loss=2.6732 windows=526
+[eval] criterion open_web_math              loss=2.2806 windows=146
+[eval] criterion wikipedia_zh               loss=2.3986 windows=180
+[eval] criterion repair-comparable (bf16 γ) = 2.5166
+[eval] criterion chinese_fineweb_edu_v2     loss=2.8461 windows=928
+[eval] criterion cosmopedia                 loss=1.6626 windows=395
+[eval] criterion fineweb_edu                loss=2.6696 windows=526
+[eval] criterion open_web_math              loss=2.2740 windows=146
+[eval] criterion wikipedia_zh               loss=2.3959 windows=180
+[eval] criterion fp32-γ = 2.5128  repair-comparable = 2.516579037044879
+[eval] hold-out docs: 211 (dev); sources=['gutenberg', 'wikisource_en', 'wikisource_zh']
+[eval] bypos S=4096: windows=124 docs=39 long_tail=3.2684 [3.092653, 3.464795] slope=-0.0892
+[eval] bypos S=8192: windows=122 docs=53 long_tail=3.2492 [3.07836, 3.41418] slope=-0.0714
+[eval] bypos S=16384: windows=79 docs=40 long_tail=3.2111 [2.933566, 3.447167] slope=+0.0341
+[eval] two-arm S=4096: Δ_marginal_long=-8.3958 (windows=84)
+[eval] two-arm S=8192: Δ_marginal_long=-8.3888 (windows=82)
+[eval] two-arm S=16384: Δ_marginal_long=-8.7965 (windows=59)
+[eval] needle S=4096: digit_acc=0.1361 items=360 depths=[0.1, 0.5, 0.9]
+[eval] needle S=8192: digit_acc=0.1044 items=360 depths=[0.1, 0.5, 0.9]
+[eval] needle PRIMARY endpoint @16k: acc=0.1110 null=0.1126 n=360 Δ=None CI=None
+[eval] needle S=16384: digit_acc=0.1094 items=360 depths=[0.1, 0.5, 0.9]
+
+[eval] g1_base_g16k_dev: done in 278.4s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl

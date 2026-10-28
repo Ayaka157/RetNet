@@ -1,0 +1,23 @@
+{
+  "plan_version": 1,
+  "seq_len": 16384,
+  "min_free_gb": 25,
+  "stages": [
+    {
+      "name": "probe_eager",
+      "data_dir": "data_cache/longctx/mixA1",
+      "mode": "packed",
+      "steps": 20,
+      "gc": false
+    }
+  ],
+  "lr": {
+    "peak": 2e-05,
+    "min": 2e-05,
+    "warmup": 5
+  },
+  "save_steps": 1000000,
+  "eval_steps": 1000000,
+  "val_dir": "data_cache/longctx/val_16k_flat",
+  "notes": "§4.3/M4-B probe plan: one stage, 20 steps, warmup 5, save_steps=eval_steps=1,000,000 sentinel so the smoke test writes no checkpoint-* and runs no eval. --dry + a 3-step smoke at G0.2 must produce no checkpoint."
+}

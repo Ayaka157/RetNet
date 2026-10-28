@@ -1,0 +1,31 @@
+{
+  "name": "longctx_probe_comp",
+  "model_dir": "checkpoints/longctx/base_g16k",
+  "output_dir": "checkpoints/longctx/probe_comp",
+  "plan": "tasks/plan_longctx_probe60.json",
+  "nproc": 2,
+  "master_port": 29523,
+  "precision": "bf16",
+  "mode": "chunkwise",
+  "chunk_size": 128,
+  "batch_size": 2,
+  "grad_accum": 1,
+  "dataloader_workers": 0,
+  "optim": "adamw_bnb_8bit",
+  "grad_checkpoint": false,
+  "compile": true,
+  "compile_mode": "max-autotune-no-cudagraphs",
+  "fast_chunkwise": true,
+  "no_decay_1d": true,
+  "eval_batch_mult": 1,
+  "save_total_limit": 1,
+  "seed": 1234,
+  "resume": false,
+  "auto_restart_max": 0,
+  "restart_wait_min": 3,
+  "_comment": [
+    "§2.5 P0 step 2: 60 compiled steps (allow <=15 min compile, hard abort at 15 min).",
+    "Steady rate = last 50 steps; record max_memory_allocated, nvidia-smi peak, disk,",
+    "and verify the run reuses TORCHINDUCTOR_CACHE_DIR before the real run."
+  ]
+}

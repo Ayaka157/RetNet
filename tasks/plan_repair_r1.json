@@ -1,0 +1,31 @@
+{
+  "plan_version": 1,
+  "seq_len": 2048,
+  "min_free_gb": 30,
+  "stages": [
+    {
+      "name": "heal",
+      "data_dir": "data_cache/repair_main",
+      "mode": "flat",
+      "steps": 14000,
+      "gc": false,
+      "min_shards": 46
+    },
+    {
+      "name": "main",
+      "data_dir": "data_cache/repair_main",
+      "mode": "flat",
+      "steps": 40000,
+      "gc": false,
+      "min_shards": 46
+    }
+  ],
+  "lr": {
+    "peak": 0.0001,
+    "min": 3.5E-05,
+    "warmup": 300
+  },
+  "save_steps": 2000,
+  "eval_steps": 4000,
+  "val_dir": "data_cache/val_pack"
+}

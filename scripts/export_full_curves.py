@@ -4,7 +4,7 @@
 这个脚本会打印 step 覆盖范围与空洞，避免再猜。
 
 用法：
-    python scripts/export_full_curves.py logs/linux/v21_ddp.out logs/curves/
+    python scripts/export_full_curves.py archive/20261028_reorg/logs_legacy/linux/v21_ddp.out archive/20261028_reorg/logs_legacy/curves/
 """
 from __future__ import annotations
 

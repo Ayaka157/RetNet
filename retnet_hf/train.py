@@ -13,11 +13,15 @@ prompt_loss_weight 0.1, bf16, torch.compile(inductor).
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 from pathlib import Path
 
+import torch.distributed as dist
+
 import torch
-from transformers import TrainingArguments, Trainer
+from transformers import TrainingArguments, Trainer, TrainerCallback
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -29,6 +33,16 @@ from retnet_hf import (  # noqa: E402
     StagePackedDataset,
 )
 from retnet_hf.modeling_retnet import RetNetHFConfig  # noqa: E402
+
+
+def _plan_freeze_module():
+    """Load `scripts/repair/plan_freeze.py` (P6b fallback) without a package import."""
+    import importlib.util
+    p = ROOT / "scripts" / "repair" / "plan_freeze.py"
+    spec = importlib.util.spec_from_file_location("plan_freeze_mod", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # noqa: F841
+    return mod
 
 
 class CompileSafeTrainer(Trainer):
@@ -87,6 +101,21 @@ class CompileSafeTrainer(Trainer):
             self.model = wrapped
             if prev_wrapped is not None:
                 self.model_wrapped = prev_wrapped
+
+
+    def create_optimizer(self):
+        """P8.2: use the GLA param groups (absolute gate LR via `lr_abs`) when set."""
+        groups = getattr(self, "_gla_groups", None)
+        if groups is None:
+            return super().create_optimizer()
+        if self.optimizer is None:
+            from transformers.optimization import get_optimizer_cls_and_kwargs
+            try:
+                opt_cls, opt_kwargs = get_optimizer_cls_and_kwargs(self.args, self.model)
+            except TypeError:                                       # pragma: no cover
+                opt_cls, opt_kwargs = get_optimizer_cls_and_kwargs(self.args)
+            self.optimizer = opt_cls(groups, **opt_kwargs)
+        return self.optimizer
 
 
 def verify_export(path) -> bool:
@@ -225,7 +254,36 @@ def _preflight(model, args) -> None:
     """
     live, total, ratio = live_param_ratio(model)
     print(f"[preflight] live params {live:,}/{total:,} = {ratio * 100:.2f}%", flush=True)
-    if ratio < 0.95:
+    manifest = Path(getattr(args, "model_dir", "")) / "surgery_manifest.json"
+    if manifest.exists():
+        man = json.loads(manifest.read_text(encoding="utf-8"))
+        assert man["total_params"] == total, "manifest/model param mismatch"
+        declared = 0
+        for r in man.get("declared_zero", []):
+            w = dict(model.named_parameters())[r["tensor"]].detach()
+            r0, r1 = r["rows"]; c0, c1 = r["cols"]
+            if float(w[r0:r1, c0:c1].abs().max()) != 0.0:
+                raise SystemExit(f"[preflight] manifest zero region not zero: {r['tensor']}")
+            declared += (r1 - r0) * (c1 - c0)
+        for r in man.get("declared_zero_1d", []):
+            w = dict(model.named_parameters())[r["tensor"]].detach()
+            a, z = r["slice"]
+            if int((w[a:z] != 0).sum()) != 0:
+                raise SystemExit(f"[preflight] manifest 1-D zero region not zero: {r['tensor']}")
+        if int(man["nonzero_at_rest"]) != live:
+            raise SystemExit("[preflight] manifest nonzero_at_rest mismatch")
+        kind = man.get("kind", "revived")
+        if kind == "dead_shell":
+            if os.environ.get("RETNET_ALLOW_DEAD_SHELL") != "1":
+                raise SystemExit(
+                    "[preflight] dead-shell manifest present but RETNET_ALLOW_DEAD_SHELL!=1")
+            print(f"[preflight] dead-shell manifest accepted (control arm): "
+                  f"{ratio*100:.2f}% live, {live:,}/{total:,}", flush=True)
+        else:
+            print(f"[preflight] surgery manifest accepted: declared-zero {declared:,} "
+                  f"({declared/total:.2%}), live {live:,}/{total:,} — expected to wake to 100% "
+                  f"by step 5", flush=True)
+    elif ratio < 0.95:
         raise SystemExit(
             f"[preflight] 有效参数只有 {ratio * 100:.2f}%（{live:,}/{total:,}）。"
             f"模型里有大片恒零参数，先修生长/初始化，别拿它训练。")
@@ -238,6 +296,228 @@ def _preflight(model, args) -> None:
               f"p50={g.median():.4f} max={g.max():.4f}", flush=True)
         if float(g.min()) <= 0.0:
             raise SystemExit("[preflight] gamma 里有 <=0 的值：log(0) 会让整层 NaN。")
+
+
+class PreSpendLRCheck(TrainerCallback):
+    """P8.2: assert the effective per-group LRs at steps 1/3/764 (the GLA plan's pre-spend points).
+
+    `apply_lr_abs` is applied by `plan.py::_set_lr` every step anyway; this callback re-applies it at
+    the three pre-spend steps and hard-fails if a group's effective LR differs from the env-selected
+    absolute LR (core 0/5e-6/2e-6; gate 2e-4/1e-4). A bug in the plumbing therefore stops the run at
+    step 1, not after a 50 M rung trained at the wrong LR.
+    """
+
+    def __init__(self, lr_at, steps=(1, 3, 764)):
+        super().__init__()
+        self.lr_at = lr_at
+        self.steps = set(int(s) for s in steps)
+        self.trainer = None
+
+    def bind(self, trainer):
+        self.trainer = trainer
+        return self
+
+    def on_step_begin(self, args, state, control, **kw):
+        step = int(getattr(state, "global_step", -1))
+        if step not in self.steps:
+            return
+        from retnet_hf.gla_train_patch import (apply_lr_abs, core_lr_from_env,
+                                               gate_lr_from_env)
+        plan_lr = float(self.lr_at(step))
+        eff = apply_lr_abs(self.trainer.optimizer, plan_lr)
+        core_env, gate_env = core_lr_from_env(), gate_lr_from_env()
+        core_exp = plan_lr if core_env is None else float(core_env)
+        print(f"[pre-spend] step {step}: plan_lr={plan_lr:.3e} core={eff[0]:.3e} "
+              f"gate={eff[1]:.3e} (expected core={core_exp:.3e} gate={gate_env:.3e})", flush=True)
+        assert abs(eff[0] - core_exp) < 1e-12 and abs(eff[1] - gate_env) < 1e-12, (
+            f"[pre-spend] step {step} effective LRs {eff} != expected [{core_exp}, {gate_env}]")
+
+
+def _slab_specs() -> list[tuple[str, int, int]]:
+    """Per-slab (name, row0, row1) list whose gradient liveness is audited (P3).
+
+    Slabs: q/k rows per head (22x64), v/g rows per head (22x128), out_proj/ffn.2 rows
+    0:768 / 768:1024 / 1024:1408, ffn.0 0:live / live:2816. The 768:1024 slabs of layers
+    18/19 are the ones that can be gated.
+    """
+    specs = []
+    for i in range(20):
+        pre = f"blocks.{i}."
+        for nm, hd in (("msr.q_proj.weight", 64), ("msr.k_proj.weight", 64),
+                       ("msr.v_proj.weight", 128), ("msr.g_proj.weight", 128)):
+            for h in range(22):
+                specs.append((pre + nm, h * hd, (h + 1) * hd))
+        for nm in ("msr.out_proj.weight", "ffn.2.weight"):
+            specs += [(pre + nm, 0, 768), (pre + nm, 768, 1024), (pre + nm, 1024, 1408)]
+        ffn_live = 1536 if i < 18 else 2048
+        specs += [(pre + "ffn.0.weight", 0, ffn_live), (pre + "ffn.0.weight", ffn_live, 2816)]
+    return specs
+
+
+class GammaGuard(TrainerCallback):
+    """P2: clamp msr.gamma into (0.05, 1-1e-6] every step and log its distribution on eval."""
+
+    def on_step_end(self, args, state, control, **kw):
+        for n, p in self._model.named_parameters():
+            if n.endswith("msr.gamma") and p.requires_grad:
+                with torch.no_grad():
+                    p.clamp_(0.05, 1.0 - 1e-6)
+
+    def on_evaluate(self, args, state, control, **kw):
+        g = [p.detach().float() for n, p in self._model.named_parameters()
+             if n.endswith("msr.gamma")]
+        if g:
+            gg = torch.cat(g)
+            live_ratio = sum(int((p != 0).sum()) for p in self._model.parameters()) / \
+                         sum(p.numel() for p in self._model.parameters())
+            print(f"[gamma] min={gg.min():.5f} p50={gg.median():.5f} max={gg.max():.6f} "
+                  f"live={live_ratio:.6%}", flush=True)
+
+    def __init__(self, model):
+        super().__init__()
+        self._model = model
+
+
+class SlabAudit(TrainerCallback):
+    """P3: DDP-safe per-slab gradient-liveness audit (all ranks all-reduce MAX; os._exit(3)).
+
+    NOTE(2026-10-27, execution hotfix #2): sampling ``p.grad`` inside a callback can never work —
+    transformers 4.5x runs ``optimizer.step()`` -> ``scheduler.step()`` -> ``zero_grad()`` **before**
+    ``on_step_end`` / ``on_optimizer_step`` (verified in the real trainer: all 365 params had
+    ``grad is None``; the audited snapshot's `FIX_LOG.md` documents the same pitfall). The audit now
+    records per-slab ``max|grad|`` from **backward hooks** while armed (target steps only) and
+    reports / exits in ``on_step_end`` exactly as before: dead slabs are reported at steps 1/5/100
+    and at every evaluate, and any dead slab at step >= 5 still exits(3). Dead-shell control runs
+    (``RETNET_ALLOW_DEAD_SHELL=1``) report but do not exit — their zeros are structural.
+    """
+
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+        self._specs_by_param = {}
+        for name, r0, r1 in _slab_specs():
+            self._specs_by_param.setdefault(name, []).append((r0, r1))
+        self._active = False
+        self._seen = {}       # (name, r0, r1) -> max|grad| (inf if non-finite)
+        self._last = None
+        self._handles = []
+
+    def _make_hook(self, name):
+        specs = self._specs_by_param.get(name, [])
+        if not specs:
+            return None
+
+        def hook(grad):
+            if not self._active or grad is None:
+                return grad
+            for r0, r1 in specs:
+                sub = grad[r0:r1]                # C1: non-500M weights have shorter rows
+                if sub.numel() == 0:
+                    continue
+                if not bool(torch.isfinite(sub).all()):
+                    self._seen[(name, r0, r1)] = float("inf")
+                    continue
+                v = float(sub.abs().max())
+                if v > self._seen.get((name, r0, r1), -1.0):
+                    self._seen[(name, r0, r1)] = v
+            return grad
+
+        return hook
+
+    def on_train_begin(self, args, state, control, **kw):
+        for name, p in self.model.named_parameters():
+            if p.requires_grad:
+                h = self._make_hook(name)
+                if h is not None:
+                    self._handles.append(p.register_hook(h))
+        print(f"[slab] backward-hook audit armed on {len(self._handles)} tensors "
+              f"({len(self._specs_by_param)} params, {len(_slab_specs())} slabs)", flush=True)
+
+    @staticmethod
+    def _is_target(args, step: int) -> bool:
+        if step in (1, 5, 100):
+            return True
+        ev = int(getattr(args, "eval_steps", 0) or 0)
+        return ev > 0 and step % ev == 0
+
+    def on_step_begin(self, args, state, control, **kw):
+        step = int(getattr(state, "global_step", -1)) + 1
+        self._active = self._is_target(args, step)
+        if self._active:
+            self._seen = {}
+
+    def _dead(self, model=None):
+        if model is not None:
+            grads = {n: p.grad for n, p in model.named_parameters()}
+            dead = []
+            for name, r0, r1 in _slab_specs():
+                g = grads.get(name)
+                if g is None:
+                    dead.append((name, r0, r1))
+                    continue
+                sub = g[r0:r1]
+                if sub.numel() == 0:
+                    continue
+                if not torch.isfinite(sub).all() or float(sub.abs().max()) == 0.0:
+                    dead.append((name, r0, r1))
+            return dead
+        dead = []
+        for name, r0, r1 in _slab_specs():
+            v = self._seen.get((name, r0, r1))
+            if v is None or v == 0.0 or v != v or v == float("inf"):
+                dead.append((name, r0, r1))
+        return dead
+
+    def _sync(self, v):
+        if dist.is_available() and dist.is_initialized():
+            t = torch.tensor([v], device=torch.cuda.current_device(), dtype=torch.long)
+            dist.all_reduce(t, op=dist.ReduceOp.MAX)
+            return int(t.item())
+        return v
+
+    def _report(self, state, worst, dead):
+        if state.is_world_process_zero and worst:
+            print(f"[slab] step {state.global_step}: {worst} dead slabs, e.g. {dead[:8]}",
+                  flush=True)
+        if worst and state.global_step >= 5:
+            if os.environ.get("RETNET_ALLOW_DEAD_SHELL") == "1":
+                if state.is_world_process_zero:
+                    print("[slab] dead-shell control arm: structural dead slabs, not exiting(3)",
+                          flush=True)
+                return
+            if os.environ.get("RETNET_SLAB_SKIP_EXIT") == "1":
+                if state.is_world_process_zero:
+                    print("[slab] RETNET_SLAB_SKIP_EXIT=1: report-only (freeze warm-up run, "
+                          "gated slabs are expected)", flush=True)
+                return
+            if dist.is_available() and dist.is_initialized():
+                dist.destroy_process_group()
+            os._exit(3)
+
+    def on_step_end(self, args, state, control, **kw):
+        step = int(state.global_step)
+        if not self._is_target(args, step):
+            self._active = False
+            return
+        self._active = False
+        dead = self._dead()
+        worst = self._sync(len(dead))
+        self._last = (step, worst, dead)
+        self._report(state, worst, dead)
+
+    def on_evaluate(self, args, state, control, **kw):
+        if self._last is None:
+            return
+        _, worst, dead = self._last
+        self._report(state, worst, dead)
+
+    # -- compatibility helper for tests / legacy callers: reads live grads directly --
+    def _check(self, args, state, model):
+        self.model = model
+        dead = self._dead(model)
+        worst = self._sync(len(dead))
+        self._last = (int(getattr(state, "global_step", -1)), worst, dead)
+        self._report(state, worst, dead)
 
 
 def main():
@@ -292,7 +572,7 @@ def main():
     ap.add_argument("--resume", action="store_true", help="resume from output_dir")
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--precision", default="bf16", choices=["bf16", "fp16", "fp32"],
-                    help="autocast precision (fp16/fp32 for T4/P100 on Kaggle/Colab)")
+                    help="autocast precision (fp16/fp32 for older GPUs without bf16 support)")
     ap.add_argument("--grad_accum", type=int, default=1,
                     help="梯度累积步数；batch 1 + accum 4 = 等效 batch 4，"
                          "但激活值只需 1/4，因此可以关掉梯度检查点")
@@ -339,7 +619,27 @@ def main():
         # 计划模式下 data_dir 只为兼容旧代码路径；用第一段
         data_dir = plan_obj.stages[0].resolved_dir()
 
-    model = RetNetForCausalLM.from_pretrained(str(model_dir))
+    # ---- P8.2: GLA-S model dirs load core bf16 + exact fp32 gates; repair dirs load unchanged ----
+    gla_rank = 0
+    _cfg_path = model_dir / "config.json"
+    if _cfg_path.exists():
+        try:
+            gla_rank = int(json.loads(_cfg_path.read_text(encoding="utf-8")).get("gla_rank", 0) or 0)
+        except Exception:                                            # noqa: BLE001
+            gla_rank = 0
+    if gla_rank > 0:
+        from retnet_hf import gla_train_patch as _gtp
+        model = RetNetForCausalLM.from_pretrained(str(model_dir), dtype=torch.bfloat16)
+        _gtp.reload_gates_fp32(model, str(model_dir))
+        n_gate = _gtp.assert_gates_fp32(model)
+        assert next(model.parameters()).dtype == torch.bfloat16, \
+            "GLA core must be bf16 after from_pretrained(..., dtype=torch.bfloat16)"
+        first_gate = _gtp.gates_of(model)[0]
+        assert next(first_gate.parameters()).dtype == torch.float32, \
+            "GLA gates must stay fp32 on the training path"
+        print(f"[gla] rank={gla_rank} gate params={n_gate:,} fp32, core bf16", flush=True)
+    else:
+        model = RetNetForCausalLM.from_pretrained(str(model_dir))
     model.config.mode = args.mode
     model.config.chunk_size = args.chunk_size
     from retnet_hf.modeling_retnet import FAST_CHUNKWISE
@@ -350,6 +650,14 @@ def main():
     n_params = sum(p.numel() for p in model.parameters())
     print(f"loaded model from {model_dir} (params={n_params / 1e6:.2f}M)", flush=True)
     _preflight(model, args)
+
+    # ---- P6b freeze fallback (execution hotfix 2026-10-27): L18/19 768:1024 gates ----
+    # Env-gated so the default run is unchanged. Must run BEFORE the Trainer builds the
+    # optimizer: requires_grad=False params are excluded from the optimizer groups.
+    if os.environ.get("RETNET_FREEZE_L1819") == "1":
+        _pf = _plan_freeze_module()
+        _pf.freeze_l1819_gates(model)
+        _pf.assert_gates_zero(model)
 
     # ---- 数据集：计划模式走多阶段可切换数据集，否则走原来的单文件 ----
     import numpy as np
@@ -391,9 +699,9 @@ def main():
         gradient_accumulation_steps=args.grad_accum,
         per_device_eval_batch_size=args.batch_size * args.eval_batch_mult,
         learning_rate=args.lr,
-        lr_scheduler_type="cosine_with_min_lr",
-        lr_scheduler_kwargs={"min_lr": args.min_lr},
-        warmup_steps=args.warmup,
+        lr_scheduler_type=("constant" if gla_rank else "cosine_with_min_lr"),
+        lr_scheduler_kwargs=({} if gla_rank else {"min_lr": args.min_lr}),
+        warmup_steps=(0 if gla_rank else args.warmup),
         weight_decay=args.weight_decay,
         max_grad_norm=args.max_grad_norm,
         bf16=(args.precision == "bf16"),
@@ -457,6 +765,40 @@ def main():
     trainer._no_decay_1d = bool(getattr(args, "no_decay_1d", False))
     if trainer._no_decay_1d:
         print("[opt] --no_decay_1d 已开启：所有 1 维参数不做 weight decay", flush=True)
+    # ---- P8.2/P8.4: GLA absolute-LR optimizer groups, pre-spend check, freeze/GC1 callbacks ----
+    if gla_rank > 0:
+        from retnet_hf import gla_train_patch as _gtp
+        trainer._gla_groups = _gtp.build_param_groups(model, args.weight_decay)
+        trainer.create_optimizer()
+        plan_lr = plan_obj.lr_at(0) if plan_obj is not None else args.lr
+        _gtp.apply_lr_abs(trainer.optimizer, plan_lr)
+        _gtp.print_group_lrs(trainer.optimizer, tag="pre-spend")
+        core_env = _gtp.core_lr_from_env()
+        _gtp.pre_spend_lr_check(
+            trainer.optimizer, plan_lr,
+            core_lr=(0.0 if core_env is None else core_env),
+            gate_lr=_gtp.gate_lr_from_env(),
+            gates_only=(core_env == 0.0))
+        gate_stat = _gtp.GateStatCheck(_gtp.gates_of(model), steps=(152, 305)).bind(trainer)
+        trainer.add_callback(gate_stat)
+        _lr_at = (plan_obj.lr_at if plan_obj is not None else (lambda s: float(args.lr)))
+        trainer.add_callback(PreSpendLRCheck(_lr_at).bind(trainer))
+        freeze_steps = os.environ.get("GLA_FREEZE_STEPS")
+        if freeze_steps:
+            gate_ids = {id(p) for nm, p in model.named_parameters() if ".gate." in nm}
+            trainer.add_callback(_gtp.FreezeCoreUntil(int(freeze_steps), gate_ids).bind(trainer))
+            print(f"[gla] core frozen via lr_abs=0 for {int(freeze_steps)} steps (P8.4)", flush=True)
+        print("[gla] GateStatCheck attached at steps 152/305; pre-spend LR check passed", flush=True)
+    # ---- P2 gamma guard + P3 DDP-safe slab audit (all runs) ----
+    if os.environ.get('RETNET_NO_CALLBACKS') != '1':   # execution diagnostic gate
+        trainer.add_callback(GammaGuard(model))
+        trainer.add_callback(SlabAudit(model))
+    # ---- P6b freeze fallback (execution hotfix 2026-10-27): read-side column grads ----
+    # Gradient hooks keep the new input columns at 0 for the first N steps (write-side-only
+    # warm-up), then release. Env-gated: RETNET_FREEZE_READ_STEPS=1526 ≈ 0.1 B tokens.
+    _frz_steps = int(os.environ.get("RETNET_FREEZE_READ_STEPS", "0") or 0)
+    if _frz_steps > 0:
+        trainer.add_callback(_plan_freeze_module().FreezeReadSide(n_steps=_frz_steps).bind(model))
     # torch.compile 必须在 Trainer 构造之后：transformers 4.57 的 RemoveColumnsCollator
     # 惰性地按 model.forward 签名过滤数据列，compile 包装后签名丢失会导致 input_ids 被滤掉。
     # 因此先强制缓存未编译模型的签名，再替换 model。
@@ -574,3 +916,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

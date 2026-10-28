@@ -39,7 +39,8 @@
   main{flex:1;overflow-y:auto;padding:18px 16px 8px;max-width:900px;width:100%;margin:0 auto}
   .msg{margin:0 0 18px;display:flex;gap:10px}
   .msg .who{flex:0 0 44px;color:var(--muted);font-size:12px;padding-top:3px}
-  .msg .body{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word}
+  .msg .content{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .msg .body{min-width:0;white-space:pre-wrap;word-break:break-word}
   .msg.user .body{color:var(--userfg)}
   .thinkbox{margin:0 0 8px;padding:7px 10px;border-left:2px solid var(--line);
     background:var(--thinkbg);border-radius:0 8px 8px 0}
@@ -53,7 +54,8 @@
   details.think .tx{color:var(--think);font-size:13px;white-space:pre-wrap;
     padding:4px 0 0 10px;border-left:2px solid var(--line)}
   details.think.unclosed summary{color:var(--warn);border-left-color:var(--warn)}
-  .stats{color:var(--muted);font-size:12px;margin-top:6px;font-variant-numeric:tabular-nums}
+  .stats{color:var(--muted);font-size:12px;margin-top:6px;font-variant-numeric:tabular-nums;
+    display:flex;flex-wrap:wrap;align-items:baseline;column-gap:2px}
   .stats .warn{color:var(--warn)}
   .hint{color:var(--muted);font-size:13px;text-align:center;margin:24px 0}
   .err{color:var(--err);font-size:13px}
@@ -110,6 +112,8 @@
     .foot{font-size:11.5px;gap:8px}
     .hint{font-size:12.5px;margin:16px 0}
     .thinkbox .tx,details.think .tx{font-size:12.5px}
+    /* 手机端：统计行在正文下方，随宽度换行，不挤占回复文字 */
+    .stats{font-size:11px;margin-top:5px;line-height:1.5}
   }
   /* 极窄屏：标题让位给状态与按钮，避免 header 挤成两行 */
   @media (max-width: 400px){
@@ -153,6 +157,7 @@
           <button data-sys="你是李欣怡，一个话不多的软件工程师，回答简短、直接、口语化。">人设：工程师</button>
           <button data-sys="你是一只傲娇的猫娘，说话带点撒娇，偶尔用「喵」，但不要每句都加。">人设：猫娘</button>
           <button data-sys="你是一个吐槽役助手，回答犀利幽默，但不刻薄。">人设：吐槽役</button>
+          <button data-sys="你是一个说话简短直接的助手：每次回答控制在两句话内，先给结论，不解释推理过程，不列清单。">简洁：直接回答</button>
           <button data-sys="">清空</button>
         </div>
       </label>
@@ -172,7 +177,7 @@
       <label>温度 temperature <input type="number" id="temperature" value="0.7" step="0.05" min="0.05" max="1.5"></label>
       <label>top_p <input type="number" id="top_p" value="0.9" step="0.05" min="0.05" max="1"></label>
       <label>top_k <input type="number" id="top_k" value="40" step="5" min="1" max="200"></label>
-      <label>最多生成 token <input type="number" id="max_new_tokens" value="220" step="20" min="16" max="512"></label>
+      <label>最多生成 token <input type="number" id="max_new_tokens" value="384" step="20" min="16" max="512"></label>
       <label>重复惩罚 <input type="number" id="repetition_penalty" value="1.1" step="0.02" min="1" max="1.5"></label>
     </div>
     <div class="hyper" id="hyper"></div>
@@ -275,9 +280,11 @@ function addMsg(role, text){
   wrap.className = "msg " + role;
   const who = document.createElement("div"); who.className = "who";
   who.textContent = role === "user" ? "你" : "模型";
+  const content = document.createElement("div"); content.className = "content";
   const body = document.createElement("div"); body.className = "body";
   body.textContent = text || "";
-  wrap.append(who, body); log.appendChild(wrap);
+  content.append(body);
+  wrap.append(who, content); log.appendChild(wrap);
   log.scrollTop = log.scrollHeight;
   return wrap;
 }
@@ -333,10 +340,12 @@ function renderAssistant(wrap, raw, opts){
     if (rest) body.appendChild(document.createTextNode(rest));
   }
 
-  // 底部统计行：与 play_v2.py 的输出格式对齐
+  // 底部统计行：与 play_v2.py 的输出格式对齐；必须放在正文**下方**（content 列内），
+  // 不能 append 到 .msg 的横向 flex 行里（那会跑到回复右侧，见 2026-10-28 的 UI 修复）
   let st = wrap.querySelector(".stats");
   if (opts.stats){
-    if (!st){ st = document.createElement("div"); st.className = "stats"; wrap.appendChild(st); }
+    const holder = wrap.querySelector(".content") || wrap;
+    if (!st){ st = document.createElement("div"); st.className = "stats"; holder.appendChild(st); }
     const s = opts.stats;
     st.textContent = `[prompt ${s.prompt_tokens} tok · gen ${s.gen_tokens} tok · ${s.seconds}s · ${s.tok_per_s} tok/s]`;
     const tag = (txt, warn) => { const sp = document.createElement("span"); if (warn) sp.className = "warn"; sp.textContent = " · " + txt; return sp; };

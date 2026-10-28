@@ -1,0 +1,48 @@
+==============================================================================
+[E2E  train_worker() on CPU]
+command : python run_tiny_train.py resume
+cwd     : E:\Workspaces\RetNet\Kaggle\_verify
+python  : 3.13.7  torch=2.10.0+cu128
+notebook: 202610011026.ipynb sha256=39c42904d3ddaf85feceb815
+cell4   : 202610011026.ipynb::cell4 (lines=992) sha256=0988426a50978413b501373e
+          source read straight from the .ipynb JSON, executed UNMODIFIED
+==============================================================================
+[XLA] world_size=1 device=cpu model_mode=chunkwise batch/device=2
+
+!!! train_worker() FAILED: NameError: name 're' is not defined
+   Traceback (most recent call last):
+   File "E:\Workspaces\RetNet\Kaggle\_verify\run_tiny_train.py", line 51, in <module>
+   env["train_worker"]()
+   ~~~~~~~~~~~~~~~~~~~^^
+   File "202610011026.ipynb::cell4", line 874, in train_worker
+   File "202610011026.ipynb::cell4", line 657, in _latest_checkpoint
+   NameError: name 're' is not defined. Did you forget to import 're'?
+
+[e2e] elapsed 0.0s  status=NameError
+
+--- output directory contents -------------------------------------------------
+  checkpoint-3             dir with 1 entries
+  checkpoint-4             dir with 1 entries
+  checkpoint-6             dir with 1 entries
+  config.json              527 bytes
+  model.safetensors        235384 bytes
+  checkpoints on disk: ['checkpoint-3', 'checkpoint-4', 'checkpoint-6']
+  loading training.pt with torch.load(map_location='cpu') ...
+    keys=['best_eval_loss', 'config', 'model', 'optimizer', 'scheduler', 'step']
+    step=6 best_eval_loss=5.555149555206299
+    model tensors=42 optimizer param_groups=2 optimizer state entries=41
+    scheduler keys=['_get_lr_called_within_step', '_is_initial', '_last_lr', '_step_count', 'base_lrs', 'last_epoch', 'lr_lambdas', 'min_lr_ratio', 'total_steps', 'warmup_steps']
+    config snapshot keys=18
+
+--- final HF export (line 981 model.save_pretrained with tied weights) --------
+  model.safetensors has 41 tensors
+  has lm_head.weight: False   has embedding.weight: True   (tied weight deduplication)
+  blocks.0.msr.gamma dtype in the export = F32
+  from_pretrained round trip: 42 state_dict entries
+  tied: lm_head.weight is embedding.weight -> True
+  gamma dtype after reload = torch.float32, #==1.0 = 0/4
+
+--- summary -------------------------------------------------------------------
+  mode=resume status=NameError
+  D1 PROVEN END-TO-END: the second train_worker() call dies in
+  _latest_checkpoint because a checkpoint-* dir now exists.

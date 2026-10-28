@@ -1,199 +1,172 @@
-# RetNet, handwritten
+# RetNet-0.5B — from-scratch retentive network, repaired, extended, served
 
-A retentive network (RetNet) language model written from scratch — no `torch.nn.Transformer`,
-no ready-made RetNet module — grown from 23M parameters to 504M and trained into a working
-Chinese chat model on single consumer and workstation GPUs.
+A retentive-network language model written **from scratch** in PyTorch — no `torch.nn.Transformer`,
+no packaged RetNet block. The recurrence, the chunkwise scan, the tokenizer wrapper, the packing
+format and the chat encoder are all in this repository. It follows
+[Retentive Network: A Successor to Transformer for Large Language Models](https://arxiv.org/abs/2307.08621)
+(paper PDF: `docs/paper/2307.08621v4.pdf`).
 
-Paper this follows: [Retentive Network: A Successor to Transformer for Large Language Models](https://arxiv.org/abs/2307.08621).
+Current status (2026-10-28): the 0.5B model has been **repaired** (all 504M parameters live again,
+held-out criterion 2.4885 vs 3.5027), given a **working chat export**, and extended to a **16k
+long-context export**. The chat model is served locally and publicly. The long-context export improves
+long-range language modelling but **does not** give functional retrieval at 16k — that negative is
+documented, not hidden.
 
-The current model is **RetNet-0.5B**: 504,179,896 parameters, 20 layers, `d_model` 1408, 22 heads,
-vocab 20000, context 2048, chunk size 128. Validation loss went from 2.6358 to **1.9459** over three
-training legs, 1,656,209,408 tokens in total.
+```
+params      504,179,896     (20 layers, d_model 1408, 22 heads, ffn/value 2816)
+vocab       20,000 BPE      (ByteLevel, shared by training and inference)
+context     2,048 trained   (16,384 in the long-context export; serving uses 2048)
+recurrence  multi-scale retention with learnable per-head decay γ, fp32-pinned
+forms       parallel (prefill) / chunkwise (training) / recurrent (decode), one set of weights
+```
 
-## Where things are
+## Results (current)
 
-| | |
+| Version | Artifact | What it is | Numbers |
+| --- | --- | --- | --- |
+| v21.0 | `checkpoints/retnet_500m_v21_export` | baseline after the v21 pretrain round | 5-file held-out criterion **3.5027** |
+| **v21.1** | `checkpoints/retnet_500m_repair_heldout` | **headline repaired model** (C-end export) | criterion **2.4885** (−1.014 nats), **100 % live params** (504,179,896 non-zero), per-file 2.8187 / 1.6407 / 2.6485 / 2.2485 / 2.3742 |
+| v21.1-chat | `checkpoints/retnet_500m_repair_chat` | chat product variant (+5k chat steps after C-end) | chat-val **2.2573**; post-chat held-out 2.5898 (+0.1013, labelled variant) |
+| v21.2 | `checkpoints/longctx_16k` | long-context export (Tier 0, 13k steps @16k) | 2k criterion **2.5524**; 16k within-doc long-tail **2.5942** (vs 3.2841); needle@16k **0.0978 ≈ chance** |
+| pilot | `archive/20261028_longctx_pull/models/needle_run` | retrieval pilot (1,500 steps) — **not a release** | official needle 0.1402 vs null arm 0.1343; `item_acc` 0 → no retrieval |
+
+The repair target (T1 ≤ 2.85) was met; the long-context registered target (T2) was **partially** met:
+long-range LM improved by −0.69 nat at 16k while the needle gate failed. The γ-calibration hypothesis
+was falsified (reverting the calibrated decays changes the result by ≈0.01 nat); long-document training
+data did the work. See [`docs/RESULTS.md`](docs/RESULTS.md) for the full gate tables.
+
+## How the model is trained — AutoDL instances are the training platform
+
+Training does **not** run on the local machine. The canonical training workflow is:
+
+1. **Build tokens/data locally or on CPU** — the data builders in `scripts/` are CPU-only and free
+   (`build_flat_corpus.py`, `build_chat_mix_v13.py`, `scripts/repair/plan_build_data.py`,
+   `scripts/longctx/build_longctx_data.py`, …), then stage the packs to the rented instance.
+2. **Rent an AutoDL GPU instance** — 2 × RTX PRO 6000 96 GB at ¥13.97/h for the mainline runs; 1 × 3090
+   at ¥1.48/h for small probes; a no-GPU instance at ¥0.10/h for uploads/transfers (0.5 CPU core — never
+   tokenise or train there).
+3. **Launch training** — `run_task.py --config tasks/<run>.json` drives `retnet_hf/` with the stage plan
+   in `tasks/plan_*.json`; DDP over the two cards, bf16, chunkwise.
+4. **Evaluate and pull the results** — gate evaluations with `scripts/repair/plan_eval.py` /
+   `scripts/longctx/longctx_eval.py`; pull the exported checkpoints and the small log/summary set, then
+   stop the instance (the ¥10 reserve stays untouched).
+5. **Serve locally** — the local RTX 3070 only runs the chat service (`serve/`, 127.0.0.1:8077 + the
+   public tunnel), tests and data/eval work. It is **dev + inference**, not a training box.
+
+Earlier training setups — the local-training era, the Kaggle TPU runs, the 2026-08 early generations,
+the `research/` and `legacy/` trees, the old root `train.py`/`play.py`, `hf_cache/`, and the audited
+2026-10-24 snapshots — are archived history, not active parts of the workflow.
+
+## Quickstart
+
+Environment: Python 3.12, one CUDA GPU for training/eval, CPU is enough for data builds and tests.
+`requirements.txt` lists the direct dependencies (`torch`, `transformers` via `retnet_hf`, `datasets`,
+`tokenizers`, `numpy`).
+
+```powershell
+# this checkout's default interpreter
+C:\Tools\Miniconda3\envs\AI\python.exe -m pip install -r requirements.txt
+
+# tests (run WITHOUT RETNET_FAST_CHUNKWISE exported; see docs/EVAL.md)
+C:\Tools\Miniconda3\envs\AI\python.exe -m pytest tests -q
+
+# training launcher: one JSON config per run
+C:\Tools\Miniconda3\envs\AI\python.exe run_task.py --config tasks/repair_v21_r1.json
+C:\Tools\Miniconda3\envs\AI\python.exe run_task.py --config tasks/repair_v21_r1.json --status
+C:\Tools\Miniconda3\envs\AI\python.exe run_task.py --config tasks/repair_v21_r1.json --dry
+
+# held-out criterion (5 files, 4,454,400 tokens) + context metrics
+C:\Tools\Miniconda3\envs\AI\python.exe scripts/repair/plan_eval.py `
+    --model checkpoints/retnet_500m_repair_heldout --tag heldout --by-position --ctx-ablation
+
+# chat validation
+C:\Tools\Miniconda3\envs\AI\python.exe scripts/longctx/chat_val.py `
+    --model checkpoints/retnet_500m_repair_chat --tag chat
+
+# long-context gate suite (2k criterion, by-position, needle)
+C:\Tools\Miniconda3\envs\AI\python.exe scripts/longctx/longctx_eval.py `
+    --model checkpoints/longctx_16k --tag g4 --all
+
+# serve the chat model (local 127.0.0.1:8077/play/; tunnel handled by the script)
+.\serve\start_play.ps1 -Model checkpoints/retnet_500m_repair_chat
+.\serve\start_play.ps1 -Status
+.\serve\start_play.ps1 -Stop
+```
+
+Public deployment: <https://retnet.ayaka157.icu/play/> · local: <http://127.0.0.1:8077/play/> ·
+live health JSON at `/play/api/health`.
+
+## Functional parts — what is where
+
+The repository is one project in ten functional parts; each part has exactly one version
+([`VERSIONS.md`](VERSIONS.md), [`docs/DIRECTORY_MAP.md`](docs/DIRECTORY_MAP.md)).
+
+| # | Part | Path | Version |
+| --- | --- | --- | --- |
+| 1 | Core runtime: tokenizer, chat encoding, packing, data, model math | `retnet/` | runtime v2 |
+| 2 | HF training stack: modeling, plan runner, callbacks | `retnet_hf/` | hf v2 |
+| 3 | Training launcher + run configs | `run_task.py` + `tasks/` | v2 |
+| 4 | Data + evaluation tooling | `scripts/` (+ `repair/`, `longctx/`) | tools v2 |
+| 5 | Serving / deployment | `serve/` | serve v2 |
+| 6 | Benchmark harness | `bench/` | bench v1 |
+| 7 | Verification | `tests/` | v2 |
+| 8 | Documentation + figures | root md + `docs/` + `figures/` | docs v2 |
+| 9 | Artefacts (models, data, logs — gitignored/on-disk) | `checkpoints/`, `data_cache/`, `logs/` | live artefacts |
+| 10 | History (immutable evidence) | `archive/` | archived |
+| — | Chat prompt encoder used by serve | `play_v2.py` | v2 |
+
+Root files: `README.md`, `README.zh-CN.md`, `ROADMAP.md`, `CANONICAL.md`, `FEATURES.md`, `RUNBOOK.md`,
+`VERSIONS.md`, `AGENTS.md`, `LICENSE`, `requirements.txt`, `.gitignore`, `.gitattributes`, `run_task.py`,
+`play_v2.py`.
+
+## Where things start
+
+| Need | Go to |
 | --- | --- |
-| Weights (final) | [`Ayaka157/RetNet-0.5B`](https://huggingface.co/Ayaka157/RetNet-0.5B) — epoch 3, val loss 1.9459 |
-| Weights (earlier legs) | [`RetNet-0.5B-ep1`](https://huggingface.co/Ayaka157/RetNet-0.5B-ep1) · [`RetNet-0.5B-ep2`](https://huggingface.co/Ayaka157/RetNet-0.5B-ep2) |
-| Weights (first chat model) | [`Ayaka157/RetNet-100M`](https://huggingface.co/Ayaka157/RetNet-100M) — 100,370,064 parameters, 2026-08-20 |
-| Technical report | [`docs/archive/restored-2026-10-24/26_RetNet-0.5B_技术报告.md`](docs/archive/restored-2026-10-24/26_RetNet-0.5B_技术报告.md) (Chinese) · [zh PDF](docs/latex/zh/RetNet-0.5B-技术报告.pdf) · [en PDF](docs/latex/en/RetNet-0.5B-Technical-Report.pdf) |
-| Figures | [`figures/`](figures/README.md) — every training curve as vector PDF + PNG + raw CSV |
-| Engineering log | [`docs/archive/restored-2026-10-24/INDEX.md`](docs/archive/restored-2026-10-24/INDEX.md) — 26 notes in Chinese, written while the work ran |
-| Operations | [`RUNBOOK.md`](RUNBOOK.md) |
-| Earlier Chinese README | [`README.zh-CN.md`](README.zh-CN.md), frozen at the 272M stage |
+| All current documentation, one page | [`docs/INDEX.md`](docs/INDEX.md) |
+| Model architecture, training stack, data formats | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Every directory and what owns it | [`docs/DIRECTORY_MAP.md`](docs/DIRECTORY_MAP.md) |
+| Which version is canonical | [`VERSIONS.md`](VERSIONS.md) · [`CANONICAL.md`](CANONICAL.md) |
+| Consolidated results, honest negatives | [`docs/RESULTS.md`](docs/RESULTS.md) |
+| Train / eval / serve commands | [`RUNBOOK.md`](RUNBOOK.md) · [`docs/REPRODUCTION.md`](docs/REPRODUCTION.md) |
+| Training stages and gates | [`docs/TRAINING.md`](docs/TRAINING.md) |
+| Evaluation criteria and protocols | [`docs/EVAL.md`](docs/EVAL.md) |
+| Data packs and their shapes | [`docs/DATA.md`](docs/DATA.md) |
+| Serving and the public tunnel | [`docs/DEPLOY.md`](docs/DEPLOY.md) |
+| What is done / next / explicitly not planned | [`ROADMAP.md`](ROADMAP.md) |
+| Feature → directory matrix | [`FEATURES.md`](FEATURES.md) |
 
-The model repos carry `model.safetensors`, `config.json` with an `auto_map`, the modelling code the
-config points at, a `PreTrainedTokenizerFast`, and an English model card. Loading needs
-`trust_remote_code=True`.
+## Hardware and cost
 
-Weights, tokenized corpora and run logs are not in this repository. They total about 120 GB and
-live on disk and on Hugging Face.
+Measured prices of the instances this project used (AutoDL, CNY/hour). Training is not currently
+running; the local 3070 only serves the chat model.
 
-## Timeline
+| GPU | Price | Availability |
+| --- | --- | --- |
+| 2 × RTX PRO 6000 Blackwell 96 GB | ¥13.97 /h | rented per run; the repair + long-context runs used this |
+| 1 × RTX PRO 6000 96 GB | ¥6.98 /h | not rented |
+| 1 × RTX 3090 24 GB | ¥1.48 /h | not rented |
+| RTX 3070 8 GB (local) | free | this machine; serves the play UI, runs tests |
+| RTX 4090 Laptop (local) | free | available for local training via SSH |
+| CPU-only instance (no GPU) | ¥0.10 /h | used for file transfer / staging |
 
-Dates are when the artifacts were written, read off the checkpoint files.
+Cost of the 2026-10-27/28 session: balance ¥144.50, repair consumed ≈ ¥70 (81k steps), long-context
+phase ≈ ¥59 (13k steps @16k), retrieval pilot + serving checks after that; the machine was stopped on
+2026-10-28 04:20 and the reserve (~¥10) was kept. See [`docs/RESULTS.md`](docs/RESULTS.md) §budget.
 
-| Date | Stage |
-| --- | --- |
-| 2026-08-19 | 23M and 97M models; the first versions that trained without diverging |
-| 2026-08-20 | 100M pretrain, then the first chat model |
-| 2026-08-21 | 100M chat v3 — sample-aligned packing and reply-only loss masking |
-| 2026-08-23 | 100M roleplay v3; function-preserving width growth to 143M |
-| 2026-08-24 | 143M roleplay, then the first 272M |
-| 2026-08-25 | 272M v10 |
-| 2026-08-26 | Kaggle TPU runs at 8k context |
-| 2026-10-09 – 10-11 | 272M v13/v14 reworked; 500M grown from 272M |
-| 2026-10-12 | 0.5B epoch 1 on a rented RTX 3090 |
-| 2026-10-13 | epochs 2 and 3 on an RTX PRO 6000, technical report, live serving |
+## Archived evidence
 
-Per-stage perplexities and losses for the earlier generations are in
-[`README.zh-CN.md`](README.zh-CN.md) and [`docs/archive/restored-2026-10-24/12_训练状态盘点.md`](docs/archive/restored-2026-10-24/12_训练状态盘点.md).
+History is kept, not deleted; it lives under `archive/` and `docs/archive/`, and it is evidence only —
+no historical directory is a runtime path.
 
-## Architecture
-
-Standard RetNet, with the recurrence written out by hand in `retnet/model.py`; `retnet_hf/` wraps
-the same math for the HuggingFace `Trainer`. Only `nn.Linear`, `nn.Embedding`, `nn.LayerNorm`,
-`nn.GroupNorm` and `nn.Dropout` are used.
-
-- **Multi-scale retention with a learnable per-head decay gate** (`use_gla`). The gate stays in
-  fp32: bf16 has 7 mantissa bits near 1.0, which collapses 12 of the 16 heads onto exactly 1.0 and
-  erases the multi-scale structure.
-- **Three equivalent computations over one set of weights** — parallel for prefill, chunkwise for
-  training, recurrent for token-by-token decoding. A closed-form chunkwise state scan replaces the
-  per-chunk recurrence loop. The two prefill paths agree in value but not bit-for-bit: the largest
-  absolute difference measured at 0.5B scale is 3.395. `tests/test_model.py` asserts `1e-4`, which
-  holds only at toy scale.
-- **Width growth through a function-preserving layer norm** (`GrowthLayerNorm`). Widening a
-  checkpoint sets the new input columns to zero and `gamma_new = beta_new = 0`, so the wider model
-  computes exactly what the narrower one did. Measured drift Δ7.25e-4.
-- **O(1) decoding state** per layer, independent of context length.
-
-One thing worth knowing about the shipped checkpoint: **78 of its 82 growth affine tensors are
-still exactly zero**, and 67.08% of all weight elements are zero — the new channels never came
-back to life. The mechanism is in the report §2.4: `gamma_new = 0` makes `∂new/∂x_new = 0`, which
-cuts the gradient to the new inputs; those inputs are themselves zero, so `gamma_new` receives no
-gradient either. Initializing `gamma_new = 1.0` would have been just as function-preserving at
-step 0 and would have let the channels unlock. That counterfactual was not tested; the report
-labels it a derivation.
-
-## Evaluation
-
-`bench_v3` — 1,020 items, 15 categories, 136 families, E/M/H difficulty tiers, a 44-predicate
-grading DSL, and per-request RNG streams so one item scores the same whether it runs alone or in a
-batch. One seed.
-
-| Category | n | Score | Category | n | Score |
-| --- | --- | --- | --- | --- | --- |
-| Safety | 35 | 0.2857 | Cloze | 120 | 0.0250 |
-| Multi-turn | 90 | 0.2667 | Bilingual | 45 | 0.0222 |
-| Roleplay | 100 | 0.2000 | Instruction following | 80 | 0.0125 |
-| Consistency | 70 | 0.1429 | Language | 90 | 0.0111 |
-| Robustness | 50 | 0.1000 | Coding | 25 | 0.0000 |
-| QA | 120 | 0.1000 | Math | 25 | 0.0000 |
-| Structured | 60 | 0.0000 | Continuation | 60 | 0.0000 |
-| Long context | 50 | 0.0000 | | | |
-
-Weighted total **0.1037** (95% CI 0.032–0.130). Think-leakage 59.61%, truncation 72.94%,
-degenerate repetition 0.00%.
-
-Read that number with two caveats:
-
-1. Items allow 16–160 new tokens; the median training reply is about 570 tokens. 72.94% of items
-   hit the ceiling. Among the 276 items that were **not** truncated, the leak rate is **0.00** and
-   the score is 0.15217 — the model closes its thinking block and stops when it has room. Much of
-   the near-zero result is "ran out of room", not "produced garbage". Only one seed was run, so
-   the per-category numbers carry no statistical power.
-2. Training budget is 3.28496 tokens per parameter. Chinchilla's 20× would be 6.09× more.
-
-Behaviourally the model holds a conversation. Factual recall, arithmetic, structured output and
-code are not there.
-
-## Training
-
-Three legs, one epoch each over the same 552M-token corpus:
-
-| Leg | GPU | Batch × accum | Steps | Wall clock | Tokens/s |
-| --- | --- | --- | --- | --- | --- |
-| ep1 | RTX 3090 24 GB | 4 × 1 | 67,390 | 11.316 h | 13,551 |
-| ep2 | RTX PRO 6000 96 GB | 16 × 1 | 16,848 | 2.790 h | 54,970 |
-| ep3 | RTX PRO 6000 96 GB | 16 × 1 | 16,848 | 2.685 h | 57,111 |
-
-Each leg restarts a full cosine from 1.1e-4. That costs accuracy before it pays it back: ep2's
-first evaluation sits 0.0764 above ep1's best, and ep3's first sits 0.1310 above ep2's best. Both
-legs recover and finish below where they started.
-
-AdamW 8-bit is required rather than optional — fp32 optimizer state alone is 7.7 GiB at this size.
-Batch 16 peaks at 77–80 GiB, leaving little headroom on a 96 GB card.
-
-```bash
-python scripts/check_task_config.py tasks/v17_ep3_500m_pro6000.json
-python run_task.py --config tasks/v17_ep3_500m_pro6000.json
-```
-
-The cloud procedure, including the pre-flight probe and the watchdog, is in
-[`docs/archive/restored-2026-10-24/24_AutoDL上机手册.md`](docs/archive/restored-2026-10-24/24_AutoDL上机手册.md).
-
-## Serving
-
-`serve/retnet_play_server.py` is a FastAPI app that streams tokens over SSE. One worker thread
-drains a FIFO queue, so a slow request cannot starve the others. Decoding uses the recurrent path;
-an RTX 3070 serves 25–34 tok/s.
-
-```bash
-python serve/retnet_play_server.py --model_dir checkpoints/retnet_500m_v15b_ep3 --port 8077
-```
-
-## Failures that raised no error
-
-The parts I would want to read first when picking this up:
-
-- **`--resume` overwrote the command-line batch size.** The HuggingFace `Trainer` replaces
-  `self._train_batch_size` with the value stored in `trainer_state.json`, so a run launched with
-  `--batch_size 16` trained at 4. One warning line was the only trace. It self-locks, too: the new
-  checkpoint records 4 and the next resume keeps 4. `retnet_hf/train.py` now calls
-  `_sync_resume_state` before `train()` — and that fix itself sat unused for a day until a local
-  test caught that it was defined but never called.
-- **A missing `optimizer.pt` also skips the LR scheduler.** `trainer.py` gates scheduler loading on
-  the optimizer file existing, so a resume without it re-warms the LR from step 0.
-- **`train_steps_per_second` is `max_steps / runtime`.** `trainer.py:2819-2825` passes
-  `num_steps=self.state.max_steps`, so on any run that stopped early or resumed mid-epoch the
-  figure is wrong. One segment reported 10.304 steps/s while actually running at 1.630.
-- **A benchmark prefill flag applied to more items than intended.** `--lc_prefill` is global, so a
-  cleanup batch of 56 items — both entire categories — ran a different prefill path from the other
-  964. Re-running them with the default moved Coding from 0.120 to 0.000 and degenerate repetition
-  from 0.29% to 0.00%. The report records the correction.
-- **A table taller than a page was clipped.** Appendix C's evidence index was one unbreakable
-  `tabular` about 1.3 pages tall; LaTeX pushed it past the page edge and roughly half of it was
-  invisible in the PDF. It is a `longtable` now, and `docs/latex/pdfbounds.py` checks every page
-  for overflow on each build.
-
-## Repository layout
-
-```
-retnet/          handwritten core: model, tokenizer, chat format, packing, mmap dataset
-retnet_hf/       HuggingFace wrapper: Trainer, safetensors export, resume fixes
-train.py         handwritten training entry point
-run_task.py      config-driven launcher, reads tasks/*.json
-play.py          interactive inference
-bench/           benchmark v3: predicate DSL, frozen item bank, bit-exact decoder
-scripts/         data builds, growth, evaluation, profiling
-tasks/           one JSON per training run
-tests/           equivalence and grading tests
-serve/           SSE chat server and launch scripts
-docs/            engineering log and technical reports (Chinese)
-legacy/          superseded scripts and a snapshot of the first handwritten version
-Kaggle/          TPU notebooks from the 8k-context attempt
-```
-
-## Tests
-
-```bash
-python tests/test_model.py              # three-form equivalence, toy scale only
-python tests/test_fast_chunkwise.py     # closed-form scan vs reference recurrence
-python tests/test_checkers.py           # all 44 grading predicates
-python tests/test_bench_equivalence.py  # fastgen vs generate, bit-for-bit
-```
+- [`archive/20261028_reorg/`](archive/20261028_reorg/) — this reorganisation: audited snapshots
+  (`snapshots/`), old root/dir trees, legacy code/scripts/checkpoints/data/logs, index and reports.
+- [`archive/20261028_recover/`](archive/20261028_recover/) — rescue of three old AutoDL machines
+  (models, complete log sets, dataset `RECIPES.md` rebuild instructions).
+- [`archive/20261028_longctx_pull/`](archive/20261028_longctx_pull/) — pulled long-context artefacts
+  and model copies (the canonical copies live in `checkpoints/`).
+- [`docs/archive/`](docs/archive/) — old notes (`notes-2026-10/`), the 2026-10 plan set
+  (`plans-2026-10/`), report sources (`report-src-2026-10/`) and the 2026-10-24 restored notes.
 
 ## License
 

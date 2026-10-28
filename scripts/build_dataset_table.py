@@ -4,7 +4,7 @@ Sources of truth:
 - data_cache/dataset_survey.json  (HF API metadata: description/license/storage/tags)
 - local filesystem (already-used datasets: real token counts from meta.json,
   real local disk usage)
-- scripts/download_*.py / docs/05 (usage stage, provenance)
+- archived scripts/download_*.py / docs/05 (usage stage, provenance)
 
 Outputs:
 - docs/07_数据集总表.csv  (UTF-8 BOM, Excel friendly)

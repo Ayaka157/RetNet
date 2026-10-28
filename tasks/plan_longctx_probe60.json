@@ -1,0 +1,23 @@
+{
+  "plan_version": 1,
+  "seq_len": 16384,
+  "min_free_gb": 25,
+  "stages": [
+    {
+      "name": "probe_comp",
+      "data_dir": "data_cache/longctx/mixA1",
+      "mode": "packed",
+      "steps": 60,
+      "gc": false
+    }
+  ],
+  "lr": {
+    "peak": 2e-05,
+    "min": 2e-05,
+    "warmup": 5
+  },
+  "save_steps": 1000000,
+  "eval_steps": 1000000,
+  "val_dir": "data_cache/longctx/val_16k_flat",
+  "notes": "§2.5/§4.3 compiled rate probe: 60 steps (extend to 200 if compile is fast). save_steps=eval_steps=1,000,000 sentinel: no checkpoint, no eval (M4-B). Hard abort if the first compiled step exceeds 20 min (S9)."
+}

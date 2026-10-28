@@ -1,7 +1,7 @@
 """Build chat_pack_v13 = v9 token stream re-sliced to 2048 + R1 re-encoded with FULL CoT.
 
-Why not rebuild everything from raw: `scripts/build_chat_mix_v9.py --seq_len 2048`
-grows past 13 GB RSS and dies (observed 2026-10-09).  The v9 sources are long
+Why not rebuild everything from raw: `build_chat_mix_v9.py --seq_len 2048` (now archived
+under `archive/20261028_reorg/scripts_legacy/`) grows past 13 GB RSS and dies (observed 2026-10-09).  The v9 sources are long
 plain-text corpora whose readers are the memory hog.  We do not need to re-encode
 them: their samples are short, so the 512-window truncation barely touched them.
 What WAS destroyed by the old pipeline is the R1 CoT — and that is the one source

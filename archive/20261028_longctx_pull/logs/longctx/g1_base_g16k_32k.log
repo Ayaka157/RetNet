@@ -1,0 +1,6 @@
+[eval] load checkpoints/longctx/base_g16k dev=cuda weights=bf16 γ=torch.float32 live=1.000000 (0.7s)
+[eval] hold-out docs: 211 (dev); sources=['gutenberg', 'wikisource_en', 'wikisource_zh']
+[eval] bypos S=32768: windows=23 docs=14 long_tail=3.4265 [2.939722, 3.831772] slope=+0.1348
+[eval] two-arm S=32768: Δ_marginal_long=-8.8245 (windows=23)
+
+[eval] g1_base_g16k_32k: done in 15.0s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl

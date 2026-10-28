@@ -111,7 +111,15 @@ def _run_job(job: Job) -> None:
         if budget < 64:
             budget = 64
         if len(ids_in) > budget:
-            ids_in = ids_in[-budget:]
+            # 2026-10-28 fix: don't chop the head — that drops <bos> *and* the system/persona block,
+            # which makes long conversations silently lose the character. Drop the oldest history
+            # turns first; keep <bos> + system + the current turn.
+            hist = list(job.history)
+            while hist and len(ids_in) > budget:
+                hist.pop(0)
+                ids_in = encode_prompt_ids(tok, hist, job.prompt, system=job.system)
+            if len(ids_in) > budget:        # absurdly long system prompt: last resort
+                ids_in = ids_in[-budget:]
 
         produced: list[int] = []
         # holdback：停止标记（"\n用户：" 等）可能跨 token 才完整出现。若把可见文本立刻吐出去，

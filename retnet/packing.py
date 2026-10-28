@@ -1,7 +1,7 @@
 """Shared text cleaning, SFT parsing and row-packing helpers for data builders.
 
-Extracted so ``scripts/build_chat_mix_v4.py`` (role-play mixture) and the older
-``scripts/build_sft_samples.py`` can use the same battle-tested pieces.
+Extracted so the chat-mixture builders (``scripts/build_chat_mix_v13.py``,
+``scripts/build_sft_mix.py``) can share the same battle-tested pieces.
 """
 from __future__ import annotations
 

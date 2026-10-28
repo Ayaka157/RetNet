@@ -1,0 +1,10 @@
+[eval] load checkpoints/retnet_500m_repair_heldout dev=cuda weights=bf16 γ=torch.float32 live=1.000000 (0.7s)
+[eval] hold-out docs: 329 (eval); sources=['wikisource_en', 'wikisource_zh']
+[eval] bypos S=4096: windows=120 docs=58 long_tail=3.2124 [3.000642, 3.424383] slope=-0.2228
+[eval] bypos S=8192: windows=120 docs=79 long_tail=3.2300 [3.061997, 3.380143] slope=-0.0706
+[eval] bypos S=16384: windows=74 docs=54 long_tail=3.2841 [3.081863, 3.470914] slope=-0.0309
+[eval] two-arm S=4096: Δ_marginal_long=+0.0404 (windows=80)
+[eval] two-arm S=8192: Δ_marginal_long=+0.0354 (windows=80)
+[eval] two-arm S=16384: Δ_marginal_long=+0.0418 (windows=59)
+
+[eval] g1fix_retnet_500m_repair_heldout_eval: done in 41.0s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl

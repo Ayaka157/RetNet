@@ -1,0 +1,71 @@
+==============================================================================
+[D9  optimizer parameter-group mismatch on resume]
+command : python repro_d9.py
+cwd     : E:\Workspaces\RetNet\Kaggle\_verify
+python  : 3.13.7  torch=2.10.0+cu128
+notebook: 202610011026.ipynb sha256=39c42904d3ddaf85feceb815
+cell4   : 202610011026.ipynb::cell4 (lines=992) sha256=0988426a50978413b501373e
+          source read straight from the .ipynb JSON, executed UNMODIFIED
+==============================================================================
+
+--- part C first: every optimizer construction in the notebook ----------------
+  line 855: AdamW([{'params': _wd, 'weight_decay': CFG.weight_decay}, {'params': _nowd, 'weight_decay': 0.0}], lr=CFG.lr, betas=(0.9, 0.95), eps=1e-08)
+  ---- cell 4 lines 851-869 (the only optimizer construction) ----
+   851:     # No weight decay on 1-D tensors (norm scales, biases, decay gates):
+   852:     # decaying the fp32 gate gamma toward 0 would kill long-range memory.
+   853:     _wd = [p for p in model.parameters() if p.ndim >= 2]
+   854:     _nowd = [p for p in model.parameters() if p.ndim < 2]
+   855:     optimizer = AdamW(
+   856:         [
+   857:             {"params": _wd, "weight_decay": CFG.weight_decay},
+   858:             {"params": _nowd, "weight_decay": 0.0},
+   859:         ],
+   860:         lr=CFG.lr,
+   861:         betas=(0.9, 0.95),
+   862:         eps=1e-8,
+   863:     )
+   864:     scheduler = CosineWithMinLRScheduler(
+   865:         optimizer,
+   866:         warmup_steps=CFG.warmup_steps,
+   867:         total_steps=CFG.max_steps,
+   868:         min_lr=CFG.min_lr,
+   869:     )
+  cell 5/6 (executed before/after training):
+    cell5 imports inspect + builds a config/model: no optimizer
+    cell6 only calls notebook_launcher(train_worker, args=())
+  _load_checkpoint is called from exactly one place:
+   871:     start_step = 0
+   872:     best_eval_loss = float("inf")
+   873: 
+   874:     latest_step, latest_dir = _latest_checkpoint(CFG.output_dir)
+   875:     if latest_dir is not None:
+   876:         start_step, best_eval_loss = _load_checkpoint(
+   877:             model, optimizer, scheduler, latest_dir
+   878:         )
+   879:         if xm.is_master_ordinal():
+   880:             print(f"[resume] checkpoint={latest_dir.name} step={start_step}", flush=True)
+   881:         xm.rendezvous(f"resume-{start_step}")
+
+--- part A: the notebook's own round trip (2 groups -> 2 groups) --------------
+  built optimizer has 2 param groups, state entries=41
+  _load_checkpoint with matching 2-group optimizers -> OK (step=1, best=1.0)
+
+--- part B: the 1-group-vs-2-group mismatch the lead reproduced ---------------
+  1-group optimizer has 1 param group(s)
+  ValueError: loaded state dict has a different number of parameter groups
+  File "202610011026.ipynb::cell4", line 702, in _load_checkpoint
+
+--- verdict -------------------------------------------------------------------
+  D9 as stated ('the optimizer is built with two groups in train_worker
+  but one elsewhere, so _load_checkpoint raises') is:
+   * CONFIRMED as a general load-time incompatibility (part B raises the
+     exact ValueError).
+   * NOT REPRODUCIBLE inside the notebook itself: cell 4 builds the
+     optimizer in exactly one place with two groups, and _load_checkpoint
+     is called from exactly one place with that same optimizer -> the
+     notebook's own resume round trip works (part A).
+   * no 1-group construction exists in cell 1/2/5/6 (part C).
+  => classify as a cross-code-path HAZARD (mitigated in the fix by
+     build_optimizer()), not as a defect of the original notebook's
+     resume path.  The lead's harness reproduced it because the harness
+     built its own optimizer.

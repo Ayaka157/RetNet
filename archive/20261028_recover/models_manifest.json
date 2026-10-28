@@ -1,0 +1,31 @@
+{
+ "jobs": [
+  {
+   "remote": "/root/autodl-tmp/RetNet/checkpoints/retnet_500m_v15b_ep4/model.safetensors",
+   "local": "E:\\Workspaces\\RetNet\\archive\\20261028_recover\\downloaded\\A/checkpoints/retnet_500m_v15b_ep4/model.safetensors",
+   "size": 2016755680,
+   "md5_expected": "ac38b2d2943db2151dc7c58ebf53a23d",
+   "seconds": 48.6,
+   "local_md5": "ac38b2d2943db2151dc7c58ebf53a23d",
+   "status": "ok"
+  },
+  {
+   "remote": "/root/autodl-tmp/B_payload/checkpoints/retnet_500m_v22_init/model.safetensors",
+   "local": "E:\\Workspaces\\RetNet\\archive\\20261028_recover\\downloaded\\B/checkpoints/retnet_500m_v22_init/model.safetensors",
+   "size": 2016755648,
+   "md5_expected": "ed925769bfff1c00a96cbd5bf9830cf7",
+   "seconds": 858.5,
+   "local_md5": "ed925769bfff1c00a96cbd5bf9830cf7",
+   "status": "ok"
+  },
+  {
+   "remote": "/root/autodl-tmp/B_payload/checkpoints/retnet_500m_v21/checkpoint-159857/model.safetensors",
+   "local": "E:\\Workspaces\\RetNet\\archive\\20261028_recover\\downloaded\\B/checkpoints/retnet_500m_v21/checkpoint-159857/model.safetensors",
+   "size": 2016755680,
+   "md5_expected": "2c2803b31e4f468a9a19927ec698da77",
+   "seconds": 883.6,
+   "local_md5": "2c2803b31e4f468a9a19927ec698da77",
+   "status": "ok"
+  }
+ ]
+}
