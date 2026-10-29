@@ -14,6 +14,10 @@ RetNet 模块。递推、chunkwise 闭式扫描、分词器封装、打包格式
 [English PDF](docs/latex/en/RetNet-0.5B-Technical-Report.pdf) — 完整训练账本、评测协议、能力分析与服务细节；
 双语共享源在 [`docs/latex/reports/0p5b_v2/`](docs/latex/reports/0p5b_v2/)。
 
+**已发布权重：** [v21.1](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.1) ·
+[v21.1-chat](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.1-chat) ·
+[v21.2 长上下文](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.2) — model card 中的限制与仓库一致；主发布仓库同时存放两本报告 PDF。
+
 ```
 参数量      504,179,896     （20 层，d_model 1408，22 头，ffn/value 2816）
 词表        20,000 BPE      （ByteLevel，训练与推理共用）

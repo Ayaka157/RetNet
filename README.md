@@ -18,6 +18,11 @@ hidden. A 2026-10-29 evidence analysis ([`docs/ANALYSIS.md`](docs/ANALYSIS.md)) 
 [中文 PDF](docs/latex/zh/RetNet-0.5B-技术报告.pdf) — full training ledger, measurement protocol,
 capability analysis and serving details; sources in [`docs/latex/reports/0p5b_v2/`](docs/latex/reports/0p5b_v2/).
 
+**Published weights:** [v21.1](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.1) ·
+[v21.1-chat](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.1-chat) ·
+[v21.2 long-context](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.2) — model cards carry the
+same caveats as this repository; the headline repo also holds the two report PDFs.
+
 ```
 params      504,179,896     (20 layers, d_model 1408, 22 heads, ffn/value 2816)
 vocab       20,000 BPE      (ByteLevel, shared by training and inference)

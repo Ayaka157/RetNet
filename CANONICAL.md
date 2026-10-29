@@ -55,7 +55,12 @@ Only these model directories are canonical; everything else was moved to
 
 `retnet_500m_repair_heldout` and `longctx_16k` also exist under
 `archive/20261028_longctx_pull/models/` as pulled evidence; the canonical copies are in
-`checkpoints/`. Exact per-version numbers and criteria: [`VERSIONS.md`](VERSIONS.md) §2,
+`checkpoints/`.
+
+Current Hugging Face mirrors (2026-10-29): `Ayaka157/RetNet-0.5B-v21.1`,
+`Ayaka157/RetNet-0.5B-v21.1-chat`, `Ayaka157/RetNet-0.5B-v21.2`; the legacy v21.0 repo is
+`Ayaka157/RetNet-0.5B-v21`. Published weights are exports, not a second mainline. Exact
+per-version numbers and criteria: [`VERSIONS.md`](VERSIONS.md) §2,
 [`docs/RESULTS.md`](docs/RESULTS.md).
 
 ## 3. Canonical data (`data_cache/`)
