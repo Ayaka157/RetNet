@@ -6,11 +6,12 @@ format and the chat encoder are all in this repository. It follows
 [Retentive Network: A Successor to Transformer for Large Language Models](https://arxiv.org/abs/2307.08621)
 (paper PDF: `docs/paper/2307.08621v4.pdf`).
 
-Current status (2026-10-28): the 0.5B model has been **repaired** (all 504M parameters live again,
-held-out criterion 2.4885 vs 3.5027), given a **working chat export**, and extended to a **16k
-long-context export**. The chat model is served locally and publicly. The long-context export improves
-long-range language modelling but **does not** give functional retrieval at 16k — that negative is
-documented, not hidden.
+Current status (2026-10-29): the 0.5B model has been **repaired** (all 504M parameters live again,
+held-out criterion 2.4885 vs 3.5027), given a **chat export**, and extended to a **16k long-context
+export**. The chat model is served locally and publicly. The long-context export improves long-range
+language modelling but **does not** give functional retrieval at 16k — that negative is documented, not
+hidden. A 2026-10-29 evidence analysis ([`docs/ANALYSIS.md`](docs/ANALYSIS.md)) explains why the chat and
+16k abilities still fall short of their loss-based gates, with new local benchmarks.
 
 ```
 params      504,179,896     (20 layers, d_model 1408, 22 heads, ffn/value 2816)
@@ -31,9 +32,13 @@ forms       parallel (prefill) / chunkwise (training) / recurrent (decode), one 
 | pilot | `archive/20261028_longctx_pull/models/needle_run` | retrieval pilot (1,500 steps) — **not a release** | official needle 0.1402 vs null arm 0.1343; `item_acc` 0 → no retrieval |
 
 The repair target (T1 ≤ 2.85) was met; the long-context registered target (T2) was **partially** met:
-long-range LM improved by −0.69 nat at 16k while the needle gate failed. The γ-calibration hypothesis
-was falsified (reverting the calibrated decays changes the result by ≈0.01 nat); long-document training
-data did the work. See [`docs/RESULTS.md`](docs/RESULTS.md) for the full gate tables.
+long-range LM improved by −0.69 nat at 16k while the needle gate failed. The 2026-10-29 analysis shows
+why: the −0.69 is a uniform domain shift (Wikisource/Gutenberg), and the 16k run **optimised the
+calibrated decay away** — the export has γ_max 0.99958 (half-life 1.65k tokens) and no head with a 16k
+memory path, so retrieval stays at chance. The chat gate was likewise met on an in-domain loss that does
+not measure default chat behaviour. Read [`docs/ANALYSIS.md`](docs/ANALYSIS.md) for the evidence, the
+local behavioural/needle benchmarks, and what would actually fix each; [`docs/RESULTS.md`](docs/RESULTS.md)
+keeps the gate tables.
 
 ## How the model is trained — AutoDL instances are the training platform
 
@@ -52,6 +57,10 @@ Training does **not** run on the local machine. The canonical training workflow 
    stop the instance (the ¥10 reserve stays untouched).
 5. **Serve locally** — the local RTX 3070 only runs the chat service (`serve/`, 127.0.0.1:8077 + the
    public tunnel), tests and data/eval work. It is **dev + inference**, not a training box.
+   The play page defaults to the measured **"简洁：直接回答" system prompt** (without it the model rambles
+   into unclosed `<think>` blocks; see [`docs/ANALYSIS.md`](docs/ANALYSIS.md) §3.4). Re-check behaviour
+   with `python scripts/chat_behaviour_suite.py` and decay with `python scripts/check_export_gamma.py`
+   (both documented in [`RUNBOOK.md`](RUNBOOK.md) §4b).
 
 Earlier training setups — the local-training era, the Kaggle TPU runs, the 2026-08 early generations,
 the `research/` and `legacy/` trees, the old root `train.py`/`play.py`, `hf_cache/`, and the audited
@@ -128,6 +137,7 @@ Root files: `README.md`, `README.zh-CN.md`, `ROADMAP.md`, `CANONICAL.md`, `FEATU
 | Every directory and what owns it | [`docs/DIRECTORY_MAP.md`](docs/DIRECTORY_MAP.md) |
 | Which version is canonical | [`VERSIONS.md`](VERSIONS.md) · [`CANONICAL.md`](CANONICAL.md) |
 | Consolidated results, honest negatives | [`docs/RESULTS.md`](docs/RESULTS.md) |
+| Why chat and 16k ability fell short; local evidence + benchmarks | [`docs/ANALYSIS.md`](docs/ANALYSIS.md) |
 | Train / eval / serve commands | [`RUNBOOK.md`](RUNBOOK.md) · [`docs/REPRODUCTION.md`](docs/REPRODUCTION.md) |
 | Training stages and gates | [`docs/TRAINING.md`](docs/TRAINING.md) |
 | Evaluation criteria and protocols | [`docs/EVAL.md`](docs/EVAL.md) |

@@ -68,18 +68,28 @@ slow 0.5B model:
 
 | Behaviour | Current implementation |
 | --- | --- |
+| Default system prompt (2026-10-29) | first load applies the **"简洁：直接回答" preset** (concise, ≤2 sentences, no reasoning); the user's edits are remembered in `localStorage` and "清空" restores no-instruction. Measured reason: with no instruction 17/18 prompts hit the 200-token cap and 16/18 leave an unclosed `<think>`; with the preset 3–6/18 and 1–2/18 across two runs (`docs/ANALYSIS.md` §3.4). The page is read per request, so a normal refresh picks up UI changes without restarting the service. |
 | Stats placement | tokens/s, token count and timing are rendered **under the reply**, not mixed into the text |
 | Mobile layout | responsive layout (full-width composer, safe-area padding, no horizontal scroll, readable long replies) |
 | Default new tokens | 384 (was 160-era default); capped at 512 server-side |
 | Sampling preset | "AES" preset in the UI (temperature/top-p/repetition settings tuned for chat) |
 | Context overflow | when the conversation exceeds 2048, the trim keeps the BOS/system prompt and drops oldest turns — the conversation does not collapse to raw text |
 | Multiturn context | the client sends reply **token ids**, not text (decode→encode is not identity in this vocabulary) |
-| Think blocks | `<think>` content is dimmed; an unclosed block is flagged in the UI |
+| Think blocks | `<think>` content is dimmed; an unclosed block is flagged and auto-expanded in the UI |
+| Markdown replies (2026-10-29) | assistant replies render as Markdown: fenced code blocks (including inline `文字：```python … ``` ` forms and still-streaming unclosed fences) with a language label and a 复制 button, inline code, bold/italic, headings, lists, quotes, and http(s)/mailto links. All model text is HTML-escaped before controlled tags are generated; user messages stay plain text. |
+| LaTeX / math (2026-10-29) | inline `$…$` / `\(…\)` and display `$$…$$` / `\[…\]` are protected from Markdown and rendered with **KaTeX** (jsDelivr CDN, unpkg fallback). Code fences are never touched; if the CDN is unreachable the raw TeX stays visible. Per-message rendering is idempotent and re-renders during streaming. |
+| Stop / cancel (2026-10-29) | the SSE stream starts with `{"type":"job","id":…}`; clicking 停止 calls `POST /api/cancel {id}` **and then** aborts the local stream. The worker checks the cancel flag on every token and stops within one token — `generating` turns false within ~0.1 s and queued users start immediately (previously the worker ran to `max_new_tokens`, health stayed "正在生成" and other users kept seeing 排队中). Closing the page (`pagehide`) also cancels. API clients can call the same endpoint with the id from the `job` event. |
+| Settings panel (2026-10-29) | the context-length note is now a full-width row beside its select (it used to be crushed into a narrow grid column with a large empty area); the numeric sampling fields flow in one compact row; `…/play/#settings` opens the panel directly |
 | Queue | when busy, the client receives `{"type":"queue","position":N}` and shows "N−1 waiting" |
 | Safety rails | per-IP minimum interval, queue cap (`--max_waiting 8`, 503 when full), `max_new_tokens ≤ 512` |
 
 ## 6. Operational facts
 
+- **`index.html` changes are live on refresh** (the page is read per request). **Backend changes
+  (`retnet_play_server.py`) need a controlled restart:** `.\serve\start_play.ps1 -Stop` then
+  `.\serve\start_play.ps1 -Model checkpoints/retnet_500m_repair_chat` (the launcher also re-registers the
+  connector; uptime resets). Do this when nobody is mid-generation; the 2026-10-29 cancel fix was
+  deployed this way.
 - Sleep kills the service: the machine's power settings are AC/DC standby timeout 0 (verified). After a
   reboot the service and connector do **not** auto-start; run `start_play.ps1` again.
 - `logs/serve.out`, `logs/serve.err`, `logs/tunnel-llm.*`, `logs/supervisor.out` are the runtime logs.

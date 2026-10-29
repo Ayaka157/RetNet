@@ -64,7 +64,10 @@ Tier 0: 13,000 steps at seq 16,384 (= 0.852 B tokens), base = C-end with 20 head
 **γ-revert control.** Same weights with the 20 calibrated heads reverted to C-end values: long-tail
 2.6036 vs 2.5942 (Δ ≈ 0.01 nat), needle 0.0930 vs 0.0978. Conclusion: the **γ calibration contributed
 ≈0.01 nat at most**; the gain came from long-document training data. The calibrated heads also relaxed
-during training (max γ 0.99995 → 0.99945 by ~9k steps).
+during training (max γ 0.99995 → 0.99945 by ~9k steps). The 2026-10-29 analysis re-measured the export:
+γ_max = 0.99957979 (half-life 1,649 tokens), no head with a 16k memory path, and the −0.69 nat gain is a
+uniform level shift at every position — see [`ANALYSIS.md`](ANALYSIS.md) §4 for the mechanism, the local
+distance benchmark and the γ-restore experiment.
 
 **Honest verdict.** Registered success (T2) was **not fully met** because the needle gate failed. The
 phase nevertheless delivers a measured long-context LM improvement (−0.69 nat at 16k, −0.62/−0.63 at
@@ -111,8 +114,12 @@ A real retrieval objective needs much more data/steps and probably architectural
 `bench/` (bench v1, 1,020 items, 15 categories, 44-predicate DSL) was last fully run on the **v15b-era
 0.5B model**: weighted total **0.1037** (95 % CI 0.032–0.130), think-leakage 59.61 %, truncation
 72.94 %; among non-truncated items the score is 0.152. Category detail and caveats are in the technical
-report and `bench/CONTRACT.md`. **The v21.1/v21.1-chat/v21.2 models have not been re-scored on bench v3**
-— do not attribute the 0.1037 number to them. Re-scoring is a pending (unfunded, CPU/GPU-local) item.
+report and `bench/CONTRACT.md`. The 2026-10-29 analysis ran a **paired 204-item subset** (every 5th item,
+same seed) on the current chat model and the historical ep3 model: **v21.1-chat 0.1645 (95 % CI
+0.090–0.218), 70.1 % cap-hit, 38.2 % leakage** vs **ep3 0.0923 (0.013–0.139), 77.5 % / 63.7 %** (paired
+McNemar p = 0.003, chat better; long-context, code and math are 0.00 for both). The subset is **not
+comparable** to the legacy full-1,020 number — do not attribute 0.1037 to v21.x, and do not quote the
+subset as a full score. Full tables: [`ANALYSIS.md`](ANALYSIS.md) §3.4/Appendix A.5.
 
 ## 6. Budget (actual)
 

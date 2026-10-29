@@ -34,6 +34,7 @@ import queue
 import sys
 import threading
 import time
+import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -60,6 +61,8 @@ S = {
     "worker_busy": False,
 }
 JOBS: "queue.Queue[Job]" = queue.Queue()
+_JOBS_BY_ID: dict[str, "Job"] = {}
+_JOBS_LOCK = threading.Lock()
 _last_hit: dict[str, float] = {}
 _hit_lock = threading.Lock()
 
@@ -93,6 +96,16 @@ class Job:
     q: "queue.Queue[tuple[str, object]]" = field(default_factory=queue.Queue)
     enqueued: float = field(default_factory=time.time)
     cancelled: bool = False
+    done: bool = False
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+
+    def mark_cancelled(self) -> bool:
+        """线程安全地把任务标记为取消；返回是否是第一次取消（用于计数）。"""
+        if self.cancelled:
+            return False
+        self.cancelled = True
+        S["cancelled"] += 1
+        return True
 
 
 # --------------------------------------------------------------------------- 生成
@@ -130,6 +143,8 @@ def _run_job(job: Job) -> None:
         HOLDBACK = 4
 
         def on_token(tid: int) -> bool:
+            if job.cancelled:          # 2026-10-29: 客户端点了停止 / 断开 —— 立刻收手
+                return True
             produced.append(tid)
             cur = tok.decode(list(produced), skip_special_tokens=False)
             state["texts"].append(cur)
@@ -189,6 +204,8 @@ def _run_job(job: Job) -> None:
         # 作为"模型自己收尾"的判据。
         if state["cut"] is not None:
             stop_reason = "turn"
+        elif job.cancelled:
+            stop_reason = "cancelled"
         elif (tok.eos_id in produced) or (len(produced) < job.gen["max_new_tokens"]):
             stop_reason = "eos"
         else:
@@ -200,12 +217,15 @@ def _run_job(job: Job) -> None:
             "tok_per_s": round(len(produced) / dt, 1),
             "prompt_tokens": len(ids_in),
             "finished": state["cut"] is not None,
+            "cancelled": bool(job.cancelled),
             "stop_reason": stop_reason,
             "think_open": think_open,
             "text": state["visible"],          # 最终干净文本（前端用它覆盖流式过程中已渲染的内容）
             "reply_ids": keep,
         }))
+        job.done = True
     except Exception as exc:                                    # noqa: BLE001
+        job.done = True
         job.q.put(("error", f"{type(exc).__name__}: {exc}"))
     finally:
         S["worker_busy"] = False
@@ -216,11 +236,11 @@ def worker_loop(idx: int) -> None:
     while True:
         job = JOBS.get()
         try:
-            if job.cancelled:
-                S["cancelled"] += 1
-            else:
+            if not job.cancelled:
                 _run_job(job)
         finally:
+            with _JOBS_LOCK:
+                _JOBS_BY_ID.pop(job.id, None)
             JOBS.task_done()
 
 
@@ -325,10 +345,14 @@ async def chat(request: Request):
     # worker 取任务极快，put 之后 qsize 常常是 1，于是后到的人总以为自己排第一，
     # 排队提示永远不显示（实测踩到）。ahead = 队列里现有的 + 正在生成的那一个。
     ahead = JOBS.qsize() + (1 if S["worker_busy"] else 0)
+    with _JOBS_LOCK:
+        _JOBS_BY_ID[job.id] = job
     JOBS.put(job)
     position = ahead + 1          # 1 = 下一个就轮到你
 
     def event_stream():
+        # 客户端拿到 job id 后，点「停止」可以直接调 /api/cancel 让 worker 在下一个 token 收手
+        yield _sse({"type": "job", "id": job.id})
         if position > 1:
             yield _sse({"type": "queue", "position": position,
                         "ahead": position - 1,
@@ -345,14 +369,38 @@ async def chat(request: Request):
                 elif kind == "error":
                     yield _sse({"type": "error", "message": payload})
         finally:
-            # 客户端断开：任务已经跑完的无法回收，但**还没开始**的可以取消
-            job.cancelled = True
+            # 客户端断开/取消：运行中的任务在 on_token 里检查 cancelled，下一个 token 就会停；
+            # 还没开始的任务由 worker 直接跳过。正常完成的 job 不要计入 cancelled。
+            if not job.cancelled and not job.done:
+                job.mark_cancelled()
 
     return StreamingResponse(
         event_stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@api.post("/api/cancel")
+async def cancel(request: Request):
+    """取消一个正在生成/排队的任务（前端点「停止」或页面关闭时调用）。"""
+    try:
+        _check_token(request)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:                                            # noqa: BLE001
+        return JSONResponse({"error": "请求体不是合法 JSON"}, status_code=400)
+    jid = str(body.get("id") or "")
+    if not jid:
+        return JSONResponse({"error": "缺少任务 id"}, status_code=400)
+    with _JOBS_LOCK:
+        job = _JOBS_BY_ID.get(jid)
+    if job is None:                       # 已完成/已取消：幂等成功，不报错
+        return {"ok": True, "found": False, "id": jid}
+    job.mark_cancelled()
+    return {"ok": True, "found": True, "id": jid}
 
 
 def _sse(obj: dict) -> str:

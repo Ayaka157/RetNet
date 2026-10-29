@@ -67,6 +67,8 @@ Curated flat set plus exactly two sub-pipelines. Owner: code-mainline.
 | `build_sft_mix.py`, `build_ctx_mix.py` | mixed SFT / 16k context-mix builders (legacy support) |
 | `prepare_pretrain_v2.py`, `merge_shards.py` | pretraining corpus builders/reducers |
 | `bench_v3.py`, `compile_bench.py`, `bench_report.py` | benchmark build/run/report drivers |
+| `chat_behaviour_suite.py` | free chat-behaviour regression: cap-hits, unclosed `<think>`, stop reasons, length, tok/s (local GPU) |
+| `check_export_gamma.py` | free CPU audit of a RetNet export's decay: fails a claimed 16k model with no retained γ path |
 | `eval_holdout.py`, `eval_chat_hf.py`, `capability_eval.py` | older evaluators (superseded by `scripts/repair/plan_eval.py` for the criterion) |
 | `export_figures.py`, `plot_training_status.py` | regenerate `figures/` from logs |
 | `scripts/repair/` | repair pipeline: `plan_build_data.py`, `plan_surgery.py`, `plan_verify.py`, `plan_freeze.py`, `plan_eval.py`, `plan_analyze.py`, `gla_*`, `common_*`, `verify_*` |
@@ -84,7 +86,7 @@ alongside the training-side `retnet_hf/` versions.
 | File | Function |
 | --- | --- |
 | `retnet_play_server.py` | FastAPI + SSE play server: single-worker FIFO, recurrent decoding, `--root_path /play`, `--context 2048` |
-| `index.html` | browser UI (streaming chat, stats under the reply, mobile layout, default 384 new tokens, AES preset) |
+| `index.html` | browser UI (streaming chat, Markdown + KaTeX LaTeX rendering with code blocks/copy, stats under the reply, mobile layout, default 384 new tokens, AES preset, **default concise system prompt** since 2026-10-29, cancellable generation, `#settings` opens the panel) |
 | `start_play.ps1` | one-command start/stop/status/clean for backend + cloudflared connector + supervisor |
 | `_play_supervisor.ps1` | watchdog: polls pids every 3 s and cleans up orphaned service processes |
 | `DEPLOY.md` | original deployment mechanics (host names redacted); current facts in [`../docs/DEPLOY.md`](../docs/DEPLOY.md) |

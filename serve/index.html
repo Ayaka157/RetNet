@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RetNet 0.5B · play</title>
+<!-- LaTeX 渲染（KaTeX）。CDN 不可达时数学公式回退显示原始 TeX 文本，不影响聊天 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+      crossorigin="anonymous"
+      onerror="this.onerror=null;this.href='https://unpkg.com/katex@0.16.11/dist/katex.min.css'">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"
+        crossorigin="anonymous"
+        onerror="this.onerror=null;this.src='https://unpkg.com/katex@0.16.11/dist/katex.min.js'"></script>
 <style>
   /* 夜间（默认）：一套变量 */
   :root{
@@ -57,6 +64,34 @@
   .stats{color:var(--muted);font-size:12px;margin-top:6px;font-variant-numeric:tabular-nums;
     display:flex;flex-wrap:wrap;align-items:baseline;column-gap:2px}
   .stats .warn{color:var(--warn)}
+  /* ---------- 助手回复的 Markdown 渲染 ---------- */
+  .md{white-space:normal}
+  .md p{margin:0 0 8px} .md p:last-child{margin-bottom:0}
+  .md h1,.md h2,.md h3,.md h4{margin:11px 0 5px;line-height:1.35;font-weight:650}
+  .md h1{font-size:1.12em} .md h2{font-size:1.06em} .md h3,.md h4{font-size:1.01em}
+  .md ul,.md ol{margin:4px 0 9px;padding-left:1.4em}
+  .md li{margin:1px 0}
+  .md code{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+    font-size:.92em;background:var(--panel2);border:1px solid var(--line);border-radius:5px;
+    padding:.08em .34em;word-break:break-word}
+  .md pre{position:relative;margin:7px 0 10px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:8px;padding:9px 11px;overflow-x:auto}
+  .md pre.has-lang{padding-top:21px}
+  .md pre code{display:block;background:none;border:0;padding:0;font-size:12.5px;line-height:1.5;
+    white-space:pre}
+  .md pre .lang{position:absolute;top:5px;left:10px;font-size:10.5px;color:var(--muted);letter-spacing:.03em}
+  .md pre .copy{position:absolute;top:4px;right:5px;padding:2px 7px;font-size:11px;border-radius:6px;
+    background:var(--bg);color:var(--muted);min-height:0}
+  .md pre .copy:hover{color:var(--fg);border-color:var(--accent)}
+  .md blockquote{margin:6px 0;padding:2px 10px;border-left:2px solid var(--line);color:var(--muted)}
+  .md a{color:var(--accent);text-decoration:none}
+  .md a:hover{text-decoration:underline}
+  .md hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+  /* LaTeX：行内不换行，公式块可横向滚动；KaTeX 加载失败时保留原始 TeX */
+  .md .math-inline{white-space:nowrap}
+  .md .math-block{display:block;overflow-x:auto;overflow-y:hidden;margin:8px 0;padding:2px 0}
+  .md .katex{font-size:1.04em}
+  .md .katex-display{margin:.4em 0}
   .hint{color:var(--muted);font-size:13px;text-align:center;margin:24px 0}
   .err{color:var(--err);font-size:13px}
   .sys{color:var(--warn);font-size:13px}
@@ -78,10 +113,17 @@
   #settings.on{display:grid}
   #settings label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
   #settings .wide{grid-column:1/-1}
+  /* 上下文：下拉和说明并排，避免说明被挤进窄列、右侧留一大片空白 */
+  .ctx-row{display:flex;gap:14px;align-items:flex-start;padding:8px 10px;
+    background:var(--bg);border:1px solid var(--line);border-radius:8px}
+  .ctx-row > label{flex:0 0 190px}
+  .ctx-row .note{flex:1;grid-column:auto;padding:0;background:none;border:0;margin:0}
+  .ctx-row .note b{color:var(--warn)}
   input,select{background:var(--bg);color:var(--fg);border:1px solid var(--line);
     border-radius:7px;padding:6px 8px;font:inherit;font-size:13px;width:100%}
   .presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
   .presets button{padding:4px 9px;font-size:12px}
+  .presets button.active{border-color:var(--accent);color:var(--accent);font-weight:600}
   .foot{margin-top:7px;display:flex;gap:12px;align-items:center;color:var(--muted);
     font-size:12px;flex-wrap:wrap;min-height:18px}
   .foot .spacer{flex:1}
@@ -103,6 +145,8 @@
     footer{padding:8px 12px calc(10px + env(safe-area-inset-bottom))}
     #settings{grid-template-columns:1fr;gap:10px;padding:10px}
     #settings .wide{grid-column:auto}
+    .ctx-row{flex-direction:column;gap:6px;padding:9px}
+    .ctx-row > label{flex:auto;width:100%}
     /* iOS 上 font-size < 16px 会在聚焦时自动放大页面 */
     input,select,textarea{font-size:16px}
     textarea{min-height:52px}
@@ -114,6 +158,9 @@
     .thinkbox .tx,details.think .tx{font-size:12.5px}
     /* 手机端：统计行在正文下方，随宽度换行，不挤占回复文字 */
     .stats{font-size:11px;margin-top:5px;line-height:1.5}
+    .md pre code{font-size:11.5px}
+    .md pre .copy{padding:1px 6px;font-size:10.5px}
+    .md pre.has-lang{padding-top:20px}
   }
   /* 极窄屏：标题让位给状态与按钮，避免 header 挤成两行 */
   @media (max-width: 400px){
@@ -143,8 +190,10 @@
   <div class="hint">
     和一个 <b>504M 参数</b>的 RetNet 小模型聊天。它是角色扮演/闲聊向的，<b>不懂技术知识</b>，
     问知识题会一本正经地编。推理在本地一张 3070 上跑，<b>同时只服务一个人</b>——慢的话是有人排队。
-    <br><br>想让它进入角色，打开「设置」在<b>指令</b>里写人设；模型的 <code>&lt;think&gt;</code>
-    推理段默认自动折叠，<b>没闭合时会亮黄提示并替你展开</b>。
+    <br><br><b>2026-10-29 更新：默认已启用「简洁：直接回答」指令</b>（否则这个模型容易写一长段没闭合的
+    <code>&lt;think&gt;</code> 推理，很少直接给答案）。想换人设或关掉，打开「设置」改指令，点「清空」
+    恢复无指令；你的修改会记住。<code>&lt;think&gt;</code> 推理段默认自动折叠，<b>没闭合时会亮黄提示并
+    替你展开</b>。
   </div>
 </main>
 
@@ -157,23 +206,24 @@
           <button data-sys="你是李欣怡，一个话不多的软件工程师，回答简短、直接、口语化。">人设：工程师</button>
           <button data-sys="你是一只傲娇的猫娘，说话带点撒娇，偶尔用「喵」，但不要每句都加。">人设：猫娘</button>
           <button data-sys="你是一个吐槽役助手，回答犀利幽默，但不刻薄。">人设：吐槽役</button>
-          <button data-sys="你是一个说话简短直接的助手：每次回答控制在两句话内，先给结论，不解释推理过程，不列清单。">简洁：直接回答</button>
+          <button data-sys="你是一个说话简短直接的助手：每次回答控制在两句话内，先给结论，不解释推理过程，不列清单。" id="presetConcise">简洁：直接回答（默认）</button>
           <button data-sys="">清空</button>
         </div>
       </label>
-      <label>上下文长度（token）
-        <select id="context">
-          <option value="512">512（最快，记不住前面）</option>
-          <option value="1024">1024</option>
-          <option value="1536">1536</option>
-          <option value="2048" selected>2048（训练窗口上限）</option>
-        </select>
+      <div class="ctx-row wide">
+        <label>上下文长度（token）
+          <select id="context">
+            <option value="512">512（最快，记不住前面）</option>
+            <option value="1024">1024</option>
+            <option value="1536">1536</option>
+            <option value="2048" selected>2048（训练窗口上限）</option>
+          </select>
+        </label>
         <div class="note">
-          训练窗口就是 <b>2048</b>，没有更大的版本（16K 扩展尝试过但没跑成）。
-          而且这个模型的衰减参数被训练中的 weight decay 压小了，<b>实际有效记忆只有约 500 token</b>——
-          调大这个值不会让它记得更多。
+          训练窗口 <b>2048</b>，本服务不提供 16K 版本（16K 导出的检索仍停在随机水平）。
+          修复后模型实测<b>有效记忆约几百 token</b>：调大这个值不会记得更多，多轮请把关键信息放在最近几轮。
         </div>
-      </label>
+      </div>
       <label>温度 temperature <input type="number" id="temperature" value="0.7" step="0.05" min="0.05" max="1.5"></label>
       <label>top_p <input type="number" id="top_p" value="0.9" step="0.05" min="0.05" max="1"></label>
       <label>top_k <input type="number" id="top_k" value="40" step="5" min="1" max="200"></label>
@@ -199,6 +249,7 @@ const $ = (id) => document.getElementById(id);
 const log = $("log"), input = $("input");
 const history = [];                 // [{user, reply_ids}] —— id 由服务端回传
 let controller = null, busy = false;
+let currentJobId = null;            // 服务端任务 id（点「停止」时用它调 /api/cancel）
 let modelInfo = { params: 0, device: "?", dtype: "?", model: "" };
 
 const qs = new URLSearchParams(location.search);
@@ -217,10 +268,35 @@ applyTheme(localStorage.getItem("retnet_theme")
   || ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark"));
 $("btnTheme").onclick = () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 
+/* ---- 指令默认值：「简洁：直接回答」（2026-10-29 免费修复默认行为） ----
+   本地实测（18 条中英提示词）：无指令时 17/18 次生成撞 200-token 上限、15/18 留下未闭合
+   <think>；同一套权重加这条指令后降到 6/18、2/18。用户改过的指令会记住；点「清空」可恢复无指令。 */
+const DEFAULT_SYSTEM = "你是一个说话简短直接的助手：每次回答控制在两句话内，先给结论，不解释推理过程，不列清单。";
+function markPreset(){
+  const cur = $("system").value.trim();
+  document.querySelectorAll(".presets button").forEach(b => {
+    b.classList.toggle("active", (b.dataset.sys || "") === cur);
+  });
+}
+try {
+  const saved = localStorage.getItem("retnet_system");
+  $("system").value = (saved === null) ? DEFAULT_SYSTEM : saved;
+} catch (e) { $("system").value = DEFAULT_SYSTEM; }
 $("btnSet").onclick = () => { $("settings").classList.toggle("on"); renderHyper(); };
+/* 可直接用 …/play/#settings 打开设置面板（便于截图/远程指导） */
+if (location.hash === "#settings") $("settings").classList.add("on");
 document.querySelectorAll(".presets button").forEach(b => {
-  b.onclick = () => { $("system").value = b.dataset.sys || ""; renderHyper(); };
+  b.onclick = () => {
+    $("system").value = b.dataset.sys || "";
+    try { localStorage.setItem("retnet_system", $("system").value); } catch (e) {}
+    markPreset(); renderHyper();
+  };
 });
+$("system").addEventListener("input", () => {
+  try { localStorage.setItem("retnet_system", $("system").value); } catch (e) {}
+  markPreset();
+});
+markPreset();
 $("btnClear").onclick = () => {
   history.length = 0; log.innerHTML = ""; $("meta").textContent = "";
   const d = document.createElement("div");
@@ -289,6 +365,173 @@ function addMsg(role, text){
   return wrap;
 }
 
+/* ---- 轻量 Markdown（只用于助手回复；所有文本先转义，再生成受控标签） ----
+   支持：围栏代码块（包括模型常写成「文字：```python ...```」的内联形式、流式未闭合也能显示）、
+   行内 code、粗体/斜体、标题、列表、引用、分隔线、http(s)/mailto 链接。
+   为什么要做：0.5B 模型经常直接输出 ```python 代码块，纯文本显示会把反引号和缩进原样铺开。 */
+function mdCodeBlock(lang, code){
+  const esc = escapeHtml(code.replace(/\n$/, ""));
+  const l = escapeHtml(lang || "");
+  return '<pre' + (l ? ' class="has-lang"' : '') + '>'
+    + (l ? '<span class="lang">' + l + '</span>' : '')
+    + '<button class="copy" type="button" title="复制代码">复制</button>'
+    + '<code>' + esc + '</code></pre>';
+}
+function mdInline(escaped){
+  const parts = escaped.split(/`([^`\n]+)`/g);   // 行内 code 先切出，里面的 * 不参与强调
+  let out = "";
+  for (let i = 0; i < parts.length; i++){
+    if (i % 2 === 1){ out += "<code>" + parts[i] + "</code>"; continue; }
+    let t = parts[i];
+    t = t.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g,
+      (m, label, href) => '<a href="' + href.replace(/"/g, "%22") + '" target="_blank" rel="noopener noreferrer">' + label + '</a>');
+    t = t.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+    t = t.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+    out += t;
+  }
+  return out;
+}
+/* LaTeX：把 $$...$$ / \[...\] / $...$ / \(...\) 先换成占位符，避免被 Markdown 的 * _ 等改写。
+   只处理代码围栏之外的文本；KaTeX 不可达时回退显示原始 TeX。 */
+function protectMath(seg){
+  const items = [];
+  let out = "", i = 0;
+  const push = (tex, display) => {
+    items.push({tex, display});
+    out += "@@MATH" + (items.length - 1) + "@@";
+  };
+  while (i < seg.length){
+    const rest = seg.slice(i);
+    let m;
+    // 行内 code 里的 $ 不当公式（例如 shell 的 $HOME / 代码里的 $var）
+    if (seg[i] === "`"){
+      const j = seg.indexOf("`", i + 1);
+      if (j !== -1){ out += seg.slice(i, j + 1); i = j + 1; continue; }
+    }
+    if ((m = /^\$\$([\s\S]{1,2000}?)\$\$/.exec(rest))){ push(m[1], true); i += m[0].length; continue; }
+    if ((m = /^\\\[([\s\S]{1,2000}?)\\\]/.exec(rest))){ push(m[1], true); i += m[0].length; continue; }
+    if ((m = /^\\\(([\s\S]{1,2000}?)\\\)/.exec(rest))){ push(m[1], false); i += m[0].length; continue; }
+    if (rest[0] === "$"){
+      const m2 = /^\$([^\n$]{1,400}?)\$/.exec(rest);
+      if (m2 && m2[1].length > 0 && m2[1].trim() === m2[1]){ push(m2[1], false); i += m2[0].length; continue; }
+    }
+    out += seg[i]; i++;
+  }
+  return {text: out, items};
+}
+function typesetMath(root, tries){
+  if (!root) return;
+  const nodes = root.querySelectorAll("[data-tex]");
+  if (!nodes.length) return;
+  if (!window.katex){
+    tries = tries || 0;
+    if (tries < 15) setTimeout(() => { if (root.isConnected) typesetMath(root, tries + 1); }, 300);
+    return;
+  }
+  nodes.forEach(el => {
+    if (el.getAttribute("data-typeset") === "1") return;
+    try {
+      window.katex.render(el.getAttribute("data-tex"), el, {
+        displayMode: el.classList.contains("math-block"),
+        throwOnError: false, strict: "ignore", trust: false,
+      });
+      el.setAttribute("data-typeset", "1");
+    } catch (e) { /* 保留原始 TeX 文本 */ }
+  });
+}
+function mdText(seg){
+  const math = protectMath(seg);
+  const lines = math.text.replace(/^\n+|\n+$/g, "").split("\n");
+  const out = [];
+  let i = 0;
+  while (i < lines.length){
+    const line = lines[i];
+    if (line.trim() === ""){ i++; continue; }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h){ const n = Math.min(h[1].length, 3); out.push('<h' + n + '>' + mdInline(escapeHtml(h[2].trim())) + '</h' + n + '>'); i++; continue; }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)){ out.push("<hr>"); i++; continue; }
+    if (/^\s{0,3}>\s?/.test(line)){
+      const buf = [];
+      while (i < lines.length && /^\s{0,3}>\s?/.test(lines[i])){ buf.push(lines[i].replace(/^\s{0,3}>\s?/, "")); i++; }
+      out.push("<blockquote>" + mdInline(escapeHtml(buf.join("\n"))).replace(/\n/g, "<br>") + "</blockquote>");
+      continue;
+    }
+    const list = line.match(/^\s{0,3}([-+*]|\d+[.)])\s+/);
+    if (list){
+      const ordered = /^\d/.test(list[1]);
+      const items = [];
+      while (i < lines.length){
+        const m = lines[i].match(/^\s{0,3}(([-+*])|(\d+[.)]))\s+(.*)$/);
+        if (!m) break;
+        if (/^\d/.test(m[1]) !== ordered) break;
+        items.push(m[4]); i++;
+      }
+      const tag = ordered ? "ol" : "ul";
+      out.push("<" + tag + ">" + items.map(x => "<li>" + mdInline(escapeHtml(x)) + "</li>").join("") + "</" + tag + ">");
+      continue;
+    }
+    const buf = [line]; i++;
+    while (i < lines.length && lines[i].trim() !== ""
+           && !/^\s{0,3}(#{1,6})\s+/.test(lines[i])
+           && !/^\s{0,3}(([-+*])|(\d+[.)]))\s+/.test(lines[i])
+           && !/^\s{0,3}>\s?/.test(lines[i])
+           && !/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(lines[i])){ buf.push(lines[i]); i++; }
+    out.push("<p>" + mdInline(escapeHtml(buf.join("\n"))).replace(/\n/g, "<br>") + "</p>");
+  }
+  let html = out.join("");
+  html = html.replace(/@@MATH(\d+)@@/g, (m, n) => {
+    const item = math.items[Number(n)];
+    if (!item) return "";
+    const tex = escapeHtml(item.tex);
+    const cls = item.display ? "math-block" : "math-inline";
+    const shown = item.display ? "$$" + tex + "$$" : "$" + tex + "$";
+    return '<span class="' + cls + '" data-tex="' + tex + '">' + shown + '</span>';
+  });
+  return html;
+}
+function mdToHtml(raw){
+  const text = String(raw).replace(/\r\n?/g, "\n");
+  let out = "", i = 0;
+  while (true){
+    const j = text.indexOf("```", i);
+    if (j === -1){ out += mdText(text.slice(i)); break; }
+    out += mdText(text.slice(i, j));
+    const m = /^([A-Za-z0-9_+#.-]*)[ \t]*\n?/.exec(text.slice(j + 3));
+    const lang = m[1] || "";
+    const start = j + 3 + m[0].length;
+    const end = text.indexOf("```", start);
+    if (end === -1){ out += mdCodeBlock(lang, text.slice(start)); break; }   // 流式尚未闭合
+    out += mdCodeBlock(lang, text.slice(start, end));
+    i = end + 3;
+  }
+  return out;
+}
+function appendMarkdown(parent, text){
+  const d = document.createElement("div");
+  d.className = "md";
+  d.innerHTML = mdToHtml(text);
+  parent.appendChild(d);
+  typesetMath(d);          // KaTeX 尚未加载时会自动重试
+  return d;
+}
+/* 代码块复制（事件委托：流式重渲染后按钮仍然可用） */
+log.addEventListener("click", (e) => {
+  const btn = e.target.closest && e.target.closest(".md pre .copy");
+  if (!btn) return;
+  const code = btn.parentElement.querySelector("code");
+  if (!code) return;
+  const txt = code.innerText;
+  const ok = () => { btn.textContent = "已复制"; setTimeout(() => { btn.textContent = "复制"; }, 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(ok).catch(() => {});
+  } else {
+    const ta = document.createElement("textarea");
+    ta.value = txt; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); ok(); } catch (err) {}
+    ta.remove();
+  }
+});
+
 /* ---- 助手消息渲染 ----
    流式中且 <think> 未闭合 → 展开显示（"推理中…"）
    <think> 已闭合            → 折叠（自动隐藏），点 summary 展开
@@ -306,7 +549,7 @@ function renderAssistant(wrap, raw, opts){
   body.innerHTML = "";
 
   if (i === -1){
-    body.appendChild(document.createTextNode(raw));
+    appendMarkdown(body, raw);
   } else {
     const thinkTxt = j === -1 ? raw.slice(i + 7) : raw.slice(i + 7, j);
     const rest = (raw.slice(0, i) + (j === -1 ? "" : raw.slice(j + 8))).trim();
@@ -337,7 +580,7 @@ function renderAssistant(wrap, raw, opts){
       const tx = document.createElement("div"); tx.className = "tx"; tx.textContent = thinkTxt;
       d.append(s, tx); body.appendChild(d);
     }
-    if (rest) body.appendChild(document.createTextNode(rest));
+    if (rest) appendMarkdown(body, rest);
   }
 
   // 底部统计行：与 play_v2.py 的输出格式对齐；必须放在正文**下方**（content 列内），
@@ -358,6 +601,7 @@ function renderAssistant(wrap, raw, opts){
     if (s.stop_reason === "turn") st.appendChild(tag("回合边界收尾", false));
     else if (s.stop_reason === "eos") st.appendChild(tag("自然收尾", false));
     else if (s.stop_reason === "max_tokens") st.appendChild(tag("截断（到上限）", true));
+    else if (s.stop_reason === "cancelled") st.appendChild(tag("已停止", true));
   }
   log.scrollTop = log.scrollHeight;
 }
@@ -391,6 +635,7 @@ async function send(){
     repetition_penalty: +$("repetition_penalty").value,
   };
   controller = new AbortController();
+  currentJobId = null;
   let raw = "", running = true;
   const t0 = performance.now();
 
@@ -418,6 +663,8 @@ async function send(){
         if (ev.type === "delta"){
           raw += ev.text;
           renderAssistant(wrap, raw, {streaming: true});
+        } else if (ev.type === "job"){
+          currentJobId = ev.id;
         } else if (ev.type === "queue"){
           body.innerHTML = `<span class="sys">${escapeHtml(ev.message)}</span>`;
         } else if (ev.type === "done"){
@@ -429,6 +676,7 @@ async function send(){
             history.push({user: prompt, reply_ids: ev.reply_ids});
             if (history.length > 10) history.shift();
           }
+          currentJobId = null;
           running = false;
         } else if (ev.type === "error"){
           body.innerHTML = `<span class="err">生成失败：${escapeHtml(ev.message)}</span>`;
@@ -445,7 +693,26 @@ async function send(){
   }
 }
 $("btnSend").onclick = send;
-$("btnStop").onclick = () => { if (controller) controller.abort(); };
+/* 点「停止」：先告诉服务端取消（worker 在下一个 token 收手，队列立刻前进），再断开本地流。
+   只 abort 不通知服务端的话，旧行为是服务端继续生成到 max_new_tokens，health 一直显示
+   “正在生成”，其他人也一直被算作“排队中”（2026-10-29 修复）。 */
+function cancelServerJob(){
+  const id = currentJobId;
+  currentJobId = null;
+  if (!id) return;
+  try {
+    fetch(withToken(API + "/cancel"), {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({id}), keepalive: true, cache: "no-store",
+    }).catch(() => {});
+  } catch (e) {}
+}
+$("btnStop").onclick = () => {
+  cancelServerJob();
+  $("tip").textContent = "已停止";
+  if (controller) controller.abort();
+};
+window.addEventListener("pagehide", cancelServerJob);
 </script>
 </body>
 </html>

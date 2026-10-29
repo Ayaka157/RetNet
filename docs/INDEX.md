@@ -9,6 +9,7 @@ referenced. Authority: [`../CANONICAL.md`](../CANONICAL.md) · versions: [`../VE
 | If you want to … | Read |
 | --- | --- |
 | understand what the project is and see current results | [`../README.md`](../README.md) · [`RESULTS.md`](RESULTS.md) |
+| understand **why** chat and 16k ability fell short (evidence + benchmarks) | [`ANALYSIS.md`](ANALYSIS.md) |
 | work on the code | [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`../CANONICAL.md`](../CANONICAL.md) |
 | find which directory owns a feature | [`DIRECTORY_MAP.md`](DIRECTORY_MAP.md) · [`../FEATURES.md`](../FEATURES.md) |
 | check which version is canonical | [`VERSIONS.md`](VERSIONS.md) · [`../VERSIONS.md`](../VERSIONS.md) |
@@ -25,6 +26,8 @@ referenced. Authority: [`../CANONICAL.md`](../CANONICAL.md) · versions: [`../VE
 | [`DIRECTORY_MAP.md`](DIRECTORY_MAP.md) | every top-level directory/subdirectory: purpose, canonical vs archive, owner files |
 | [`VERSIONS.md`](VERSIONS.md) | summary of the part/model version map; links to root `VERSIONS.md` |
 | [`RESULTS.md`](RESULTS.md) | consolidated results: repair, long-context, retrieval pilot, serve; honest negatives; budget |
+| [`ANALYSIS.md`](ANALYSIS.md) | why the chat and 16k goals were met on proxy metrics but not on ability: training history, data/objective mechanisms, γ-collapse evidence, local behavioural and needle benchmarks, what would fix each, documentation corrections |
+| [`ANALYSIS.zh-CN.md`](ANALYSIS.zh-CN.md) | Chinese translation of the analysis; the English version is authoritative (a version note at the top lists the differences) |
 | [`REPRODUCTION.md`](REPRODUCTION.md) | environment, data packs, exact training/eval commands, expected numbers, known deviations |
 | [`DEPLOY.md`](DEPLOY.md) | play service, cloudflared tunnel, UI/mobile behaviour, model choice |
 | [`DATA.md`](DATA.md) | canonical data packs, shapes/token counts, purpose; legacy packs; rebuild recipes |
@@ -54,7 +57,7 @@ Frozen evidence; not a source of current facts.
 
 | Path | Content |
 | --- | --- |
-| [`latex/`](latex/) | LaTeX sources/builders for the bilingual technical reports (272M and 0.5B), `README.md` explains the build |
+| [`latex/`](latex/) | LaTeX sources/builders for the bilingual technical reports; the **2026-10-29 0.5B edition** is a shared bilingual body (`reports/0p5b_v2/body.tex`) with thin zh/en wrappers, PDFs under `zh/` and `en/`; `README.md` explains the build |
 | [`paper/`](paper/) | the RetNet paper text/PDF used as the reference (arXiv 2307.08621) |
 | [`../figures/`](../figures/) | the single figures directory: PDF+PNG for every training curve/benchmark figure, raw CSVs, UI screenshots |
 

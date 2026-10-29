@@ -12,6 +12,25 @@
 > `mktex.py` / `makefigs.py` 里的 `SRC`/`checkpoint` 常量仍指向重整前路径，
 > **重新构建前需要先改成当前路径**（见「构建」小节的提示）。
 
+## 2026-10-29 current edition (0.5B)
+
+The current 0.5B report is **one bilingual body plus two thin wrappers**:
+
+| Edition | Source | Output |
+|---|---|---|
+| 中文 | `zh/RetNet-0.5B-技术报告.tex` | `zh/RetNet-0.5B-技术报告.pdf` (16 pages) |
+| English | `en/RetNet-0.5B-Technical-Report.tex` | `en/RetNet-0.5B-Technical-Report.pdf` (17 pages) |
+
+- Shared body: `reports/0p5b_v2/body.tex`; every paragraph/table cell uses
+  `\tr{<Chinese>}{<English>}`. The wrapper defines `\tr` to select one language before the body
+  is read, so structure, tables and figures are written once.
+- Build: XeLaTeX twice from each wrapper's directory (see
+  [`reports/0p5b_v2/README.md`](reports/0p5b_v2/README.md)).
+- This edition supersedes the 2026-10-13 PDFs. It covers v15b, v21.0, v21.1, v21.1-chat and
+  v21.2, the measurement protocol, the capability analysis (chat and 16k), and the live service.
+- The old `mktex.py` `0p5b` configuration and `reports/0p5b/en_supplement.tex` are **legacy**:
+  they are kept for the 272M pipeline history but no longer build the 0.5B report.
+
 ## RetNet-272M（双语单文件源）
 
 `19_RetNet-272M_技术报告.md`（**源文件已不在仓库中**，仅存本目录的中英 PDF 产物）是**中英双语单文件**：每个顶层小节都有一对
@@ -22,9 +41,10 @@
 | 中文版 | [`zh/RetNet-272M-技术报告.pdf`](zh/RetNet-272M-技术报告.pdf) | 25 | 全部中文正文；英文小节（`### N.N English`）已剔除 |
 | 英文版 | [`en/RetNet-272M-Technical-Report.pdf`](en/RetNet-272M-Technical-Report.pdf) | 29 | 全部英文正文；§1 取源文件自带英文，§2 起由 `en/_supplement.tex` 提供 |
 
-## RetNet-0.5B（中文单语源）
+## RetNet-0.5B（2026-10-13 legacy edition）
 
-`26_RetNet-0.5B_技术报告.md`（现位于 `../archive/restored-2026-10-24/`）是**中文单语**，没有成对英文标记，因此拆分方式不同：
+`26_RetNet-0.5B_技术报告.md`（现位于 `../archive/restored-2026-10-24/`）是**中文单语**旧稿；下面的
+`mktex` 说明只对 2026-10-13 的两本 PDF 有效，当前版本见上一节。
 
 | 版本 | 输出 | 内容 |
 |---|---|---|

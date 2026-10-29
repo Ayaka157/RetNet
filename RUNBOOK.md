@@ -129,6 +129,27 @@ python scripts/longctx/needle_probe.py --model checkpoints/needle_run --tag prob
 Expected current numbers: criterion 2.4885 (v21.1), 2.5524 (v21.2 @2k); 16k long-tail 2.5942;
 needle 0.0978; chat-val 2.2573. Criteria definitions and pass/fail tiers: [`docs/EVAL.md`](docs/EVAL.md).
 
+## 4b. Free regression checks (no rental, no training)
+
+These catch the two failure modes that loss gates miss: chat default behaviour and a long-context export
+whose decay has collapsed. Both are local and need no paid GPU rental (the behaviour suite needs the
+local 3070, ≈2–5 min; the γ check is CPU-only, ≈2 s).
+
+```powershell
+# chat behaviour: cap-hits, unclosed <think>, turn/eos stops, median length, tok/s
+python scripts/chat_behaviour_suite.py --model checkpoints/retnet_500m_repair_chat --max-new 200
+
+# decay audit: a "16k" export must keep >=1 head with w(16k) >= 0.1 (exit 1 otherwise)
+python scripts/check_export_gamma.py --model checkpoints/longctx_16k --claim-context 16384
+python scripts/check_export_gamma.py --model checkpoints/retnet_500m_repair_chat --claim-context 2048
+```
+
+The 2026-10-29 baseline (documented in [`docs/ANALYSIS.md`](docs/ANALYSIS.md) §3.4/§4): no-system
+17/18 cap-hits and 16/18 unclosed `<think>`; concise preset 3–6/18 and 1–2/18 (two runs). `longctx_16k`
+fails the γ check by design (0 heads; max w(16k) 0.001) — do not ship it as a working 16k model. The served
+UI now defaults to the concise preset; the suite's `--conditions none` measures what an empty system prompt
+would do.
+
 ## 5. Serve — start / stop / status
 
 ```powershell
@@ -150,6 +171,10 @@ needle 0.0978; chat-val 2.2573. Criteria definitions and pass/fail tiers: [`docs
 - Do not touch other cloudflared tunnels on this machine (the script only matches processes whose
   command line belongs to this service).
 - Details, UI features and tunnel configuration: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+- **Stopping a generation:** `/api/chat` SSE starts with `{"type":"job","id":…}`; the UI's 停止 button
+  sends `POST /play/api/cancel {"id": …}` and then aborts the local stream, so the worker stops at the
+  next token (health `generating` false in ~0.1 s, queue advances for the next user). API clients can do
+  the same with the id from the `job` event; closing the page also cancels (`pagehide`).
 
 ## 6. Archiving rules
 
@@ -178,6 +203,9 @@ needle 0.0978; chat-val 2.2573. Criteria definitions and pass/fail tiers: [`docs
       `docs/plans/`) except through `archive/`.
 - [ ] Every local relative link in new/updated markdown resolves.
 - [ ] `GET /play/api/health` returns 200 with the expected model; do not restart it just to verify.
+- [ ] After UI changes, `GET /play/` still serves the page (index.html is read per request) and the
+      inline JS parses (`node --check` on the extracted `<script>`); the default system prompt is the
+      concise preset and can be cleared/overridden in 设置.
 - [ ] `docs/` top level contains exactly the current docs set plus `archive/`, `latex/`, `paper/`.
 - [ ] Report written in `archive/20261028_reorg/reports/<member>.md`.
 

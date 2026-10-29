@@ -96,9 +96,17 @@ Interpretation rules learned from the run:
 ## 5. Chat validation
 
 `python scripts/longctx/chat_val.py --model <dir> --tag <name>` — validation loss on
-`data_cache/chat_pack_v13`'s val split (833 × 2,049 rows, reply/prompt masking intact). Current values:
-v21.1-chat **2.2573**, v21.2 **2.6193**, v21.1 C-end export 3.1064, v21.0 baseline (chat) 2.4595 was the
-pre-repair reference.
+`data_cache/chat_pack_v13`'s val split (833 × 2,049 rows). **It is plain, unweighted teacher-forced CE
+over all positions** (prompt and pad included; 45.7 % of the windows are mid-conversation continuation
+rows). It is a distribution-fit metric, **not** a chat-ability metric; default-behaviour measurements are
+in [`ANALYSIS.md`](ANALYSIS.md) §3. Current values, with the protocol labelled: v21.1-chat **2.2573**,
+v21.2 **2.6193**, v21.1 C-end export **3.1064** (all plain CE); the v21_export plain-CE anchor is
+**2.4741**, while the historical best chat state `v15b_ep3` scored **1.9459 wcode-weighted ≈ 1.975 plain**.
+The G4 T1 = 2.46 threshold was inherited from v21's 2.4595, a wcode-weighted in-domain trainer eval whose
+`val_dir` was also a training corpus (flagged as untrustworthy in `retnet_hf/train.py`), so the "pass" is
+against a low reference. `chat_pack_v13` reply statistics: per-turn median 22 tokens, token-weighted median
+458, fresh (prompt-aligned) turns median 402 / mean **587** — the older "median reply ≈ 570" is a mean, not
+a median.
 
 ## 6. Benchmark v3 (legacy scoring basis)
 
@@ -125,6 +133,15 @@ have not been re-scored. See `bench/CONTRACT.md` for the item/DSL contract.
 | serving | `test_play_v2_prompt` |
 | bench | `test_checkers` (all 44 predicates), `test_bench_equivalence` (bit-exact decoders) |
 | regressions | `test_regressions_extra`, `test_growth_trainable`, `test_gamma_reinit`, `test_gla_gamma_init` |
+
+**Free post-run checks (not in `pytest`; they load a model):**
+
+- `python scripts/chat_behaviour_suite.py --model checkpoints/retnet_500m_repair_chat` — cap-hits,
+  unclosed `<think>`, stop reasons, length, tok/s on the fixed 18-prompt suite. Baseline and thresholds:
+  [`ANALYSIS.md`](ANALYSIS.md) §3.4.
+- `python scripts/check_export_gamma.py --model <export> --claim-context 16384` — a "16k" export must
+  retain at least one head with weight ≥ 0.1 at 16k; `longctx_16k` fails by design (0 heads).
+  Both are documented in [`../RUNBOOK.md`](../RUNBOOK.md) §4b.
 
 ## 8. Reporting rules
 
