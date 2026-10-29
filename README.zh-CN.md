@@ -5,9 +5,14 @@ RetNet 模块。递推、chunkwise 闭式扫描、分词器封装、打包格式
 依据论文 [Retentive Network: A Successor to Transformer for Large Language Models](https://arxiv.org/abs/2307.08621)
 （PDF 见 `docs/paper/2307.08621v4.pdf`）。
 
-当前状态（2026-10-28）：0.5B 模型已经**修复**（504M 参数全部存活，域内 held-out 判据 2.4885，基线
+当前状态（2026-10-29）：0.5B 模型已经**修复**（504M 参数全部存活，域内 held-out 判据 2.4885，基线
 3.5027），产出了**可用的对话导出**，并扩展到 **16k 长上下文导出**。对话模型在本机与公网提供试玩服务。
 长上下文导出显著改善长程语言建模，但**没有**带来 16k 功能性的检索能力——这个负结果如实记录，不回避。
+
+**技术报告（2026-10-29，中英双语）：**
+[中文 PDF](docs/latex/zh/RetNet-0.5B-技术报告.pdf) ·
+[English PDF](docs/latex/en/RetNet-0.5B-Technical-Report.pdf) — 完整训练账本、评测协议、能力分析与服务细节；
+双语共享源在 [`docs/latex/reports/0p5b_v2/`](docs/latex/reports/0p5b_v2/)。
 
 ```
 参数量      504,179,896     （20 层，d_model 1408，22 头，ffn/value 2816）
@@ -15,7 +20,7 @@ RetNet 模块。递推、chunkwise 闭式扫描、分词器封装、打包格式
 上下文      2,048（训练）     （长上下文导出为 16,384；在线服务用 2048）
 递推        multi-scale retention，逐头可学习衰减 γ，固定 fp32
 三种形式    parallel（预填充）/ chunkwise（训练）/ recurrent（逐 token 解码），同一套权重
-位置        xPos 相对位置，等价复数旋转的实数二维实现（位置/频率全程 fp32）
+位置        无绝对位置嵌入，只有逐头相对衰减 γ^Δ
 ```
 
 ## 结果（当前）

@@ -69,6 +69,16 @@ Legacy published weights (not part of the current mainline; documented so old li
 Hugging Face (`Ayaka157/RetNet-0.5B`, `-ep1`, `-ep2`); the 100M/272M family is pre-0.5B history. Their
 local directories are in `archive/20261028_reorg/checkpoints_legacy/`.
 
+Current Hugging Face publication (2026-10-29):
+
+| Repository | Contents | Status |
+| --- | --- | --- |
+| `Ayaka157/RetNet-0.5B-v21.1` | v21.1 C-end weights, modeling code, 2026-10-29 report PDFs | usable headline |
+| `Ayaka157/RetNet-0.5B-v21.1-chat` | v21.1-chat weights (served model) | usable with caveats |
+| `Ayaka157/RetNet-0.5B-v21.2` | long-context export | research export; 16k retrieval fails |
+| `Ayaka157/RetNet-0.5B-v21` | v21.0 weights (legacy) | failed baseline, kept for reproducibility |
+| `Ayaka157/RetNet-FAILED-checkpoints` | explicitly failed training checkpoints | do not use |
+
 ## 3. Artefact versions
 
 | Artefact group | Canonical contents | Version |

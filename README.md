@@ -13,6 +13,11 @@ language modelling but **does not** give functional retrieval at 16k — that ne
 hidden. A 2026-10-29 evidence analysis ([`docs/ANALYSIS.md`](docs/ANALYSIS.md)) explains why the chat and
 16k abilities still fall short of their loss-based gates, with new local benchmarks.
 
+**Technical report (2026-10-29, bilingual):**
+[English PDF](docs/latex/en/RetNet-0.5B-Technical-Report.pdf) ·
+[中文 PDF](docs/latex/zh/RetNet-0.5B-技术报告.pdf) — full training ledger, measurement protocol,
+capability analysis and serving details; sources in [`docs/latex/reports/0p5b_v2/`](docs/latex/reports/0p5b_v2/).
+
 ```
 params      504,179,896     (20 layers, d_model 1408, 22 heads, ffn/value 2816)
 vocab       20,000 BPE      (ByteLevel, shared by training and inference)
