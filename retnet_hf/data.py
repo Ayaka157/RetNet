@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, Sampler
 
 
 class PackedChatDataset(Dataset):
@@ -44,6 +44,80 @@ class ChatDataCollator:
             "labels": torch.stack([b["labels"] for b in batch]),
             "wcodes": torch.stack([b["wcodes"] for b in batch]),
         }
+
+
+class ObjectiveBalancedBatchSampler(Sampler[list[int]]):
+    """Build same-rank batches with equal dialogue, memory, and LM row counts.
+
+    The opt-in objective loss normalizes each objective independently within a
+    forward. With ``gradient_accumulation_steps=1``, that forward is one update;
+    equal objective presence/counts on every rank make coefficients independent
+    of DDP sharding. Rows must have exactly one supervised objective code
+    (1=dialogue, 4=memory, 3=LM); context/pad codes are ignored.
+    """
+
+    _CODES = {"dialogue": 1, "memory": 4, "lm": 3}
+
+    def __init__(self, dataset, batch_size: int, *, world_size: int = 1, seed: int = 0):
+        if batch_size < 3 or batch_size % 3:
+            raise ValueError("balanced objective batch_size must be a positive multiple of 3")
+        if world_size < 1:
+            raise ValueError("world_size must be positive")
+        codes = getattr(dataset, "codes", None)
+        if codes is None:
+            raise ValueError("balanced objective batches require a packed dataset with per-row wcodes")
+        pools = {name: [] for name in self._CODES}
+        for index in range(len(dataset)):
+            row = codes[index, 1:]
+            present = [name for name, code in self._CODES.items() if bool((row == code).any())]
+            if len(present) > 1:
+                raise ValueError(f"row {index} has multiple supervised objectives: {present}")
+            if present:
+                pools[present[0]].append(index)
+        missing = [name for name, indices in pools.items() if not indices]
+        if missing:
+            raise ValueError(f"balanced objective dataset lacks rows for: {', '.join(missing)}")
+        # Emit one common sequence. Accelerate alone shards whole batches by
+        # process; rows must not be sharded here as well.
+        self.pools = pools
+        self.per_objective = batch_size // 3
+        too_small = [name for name, indices in self.pools.items()
+                     if len(indices) < self.per_objective * world_size]
+        if too_small:
+            raise ValueError("too few per-rank rows for balanced batches: " + ", ".join(too_small))
+        # Keep the global batch count divisible by world_size so Accelerate
+        # never pads by repeating the tail batch on one rank.
+        batches_per_rank = min(len(indices) // self.per_objective // world_size
+                               for indices in pools.values())
+        self.batch_count = batches_per_rank * world_size
+        self.seed = int(seed)
+        self.epoch = 0
+
+    def set_epoch(self, epoch: int):
+        """Set deterministic reshuffle epoch; iteration itself has no side effects."""
+        self.epoch = int(epoch)
+
+    @property
+    def sampler(self):
+        # Accelerate's DataLoaderShard.set_epoch traverses this nested
+        # ``batch_sampler.sampler`` path when the BatchSamplerShard wraps us.
+        return self
+
+    def __len__(self):
+        return self.batch_count
+
+    def __iter__(self):
+        generator = torch.Generator().manual_seed(self.seed + self.epoch)
+        shuffled = {}
+        for name, indices in self.pools.items():
+            order = torch.randperm(len(indices), generator=generator).tolist()
+            shuffled[name] = [indices[i] for i in order]
+        for batch_no in range(self.batch_count):
+            start = batch_no * self.per_objective
+            batch = []
+            for name in self._CODES:
+                batch.extend(shuffled[name][start:start + self.per_objective])
+            yield batch
 
 
 # --------------------------------------------------------------- 多阶段数据集

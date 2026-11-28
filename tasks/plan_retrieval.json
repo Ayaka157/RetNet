@@ -1,0 +1,30 @@
+{
+  "plan_version": 1,
+  "seq_len": 16384,
+  "min_free_gb": 25,
+  "stages": [
+    {
+      "name": "replay",
+      "data_dir": "data_cache/posttrain/retrieval_replay",
+      "mode": "packed",
+      "steps": 2000,
+      "gc": false
+    },
+    {
+      "name": "needle_answer",
+      "data_dir": "data_cache/posttrain/needle_answer",
+      "mode": "packed",
+      "steps": 14000,
+      "gc": false
+    }
+  ],
+  "lr": {
+    "peak": 2e-05,
+    "min": 2e-06,
+    "warmup": 100
+  },
+  "save_steps": 8000,
+  "eval_steps": 8000,
+  "val_dir": "data_cache/longctx/val_16k_flat",
+  "notes": "2xPRO: replay 2k steps first to protect general loss, then 14k answer-only needle steps. 14k x 4 = 56k needle presentations (2.8 epochs of 20k) plus 2k x 4 = 8k replay rows (1.0 epoch of 8k); save_steps=8000, save_total_limit=3 keeps checkpoint-8000 and the final export without disk pressure."
+}

@@ -47,7 +47,9 @@ Design decisions that are load-bearing (do not change casually):
   stops its own gradient) is why the v21 checkpoint had 338 M dead parameters; the repair round revived
   them with `scripts/repair/plan_surgery.py` and verified `max|Δlogits| = 0` at step 0.
 - **Optional GLA-S gate (`gla_rank > 0`)** is implemented (`retnet_hf/gla_kernel.py`,
-  `gla_train_patch.py`) but is **not** used by any released checkpoint (all four have `gla_rank: 0`).
+  `gla_train_patch.py`); no released checkpoint uses it (`gla_rank: 0`). The 2026-11-12 8k branch adds
+  chunkwise prefill + recurrent-decode GLA serving support and a converted
+  `base_8k_c1_gla8` lab checkpoint; it is still an experimental route, not a release.
 
 ## 2. Training stack (`retnet_hf/`)
 
@@ -63,7 +65,7 @@ CPU/local data build  →  stage packs + code + base model to the instance
         →  local RTX 3070 serves the chat model (serve/, 127.0.0.1:8077 + cloudflared tunnel)
 ```
 
-- **Training hardware:** 2 × RTX PRO 6000 96 GB at ¥13.97/h (the repair and long-context runs);
+- **Training hardware:** 2 × RTX PRO 6000 96 GB at ¥16.72/h (2026-11-12 price) (the repair and long-context runs);
   1 × RTX 3090 24 GB at ¥1.48/h for probes; a no-GPU instance at ¥0.10/h for uploads/transfers (its
   quota is 0.5 CPU core — never tokenise or train there).
 - **Local machine (RTX 3070 8 GB):** development, tests, evaluation of small things, and inference/
@@ -135,11 +137,17 @@ by-position loss; needle packs follow the exact evaluator template (context + on
   drift between training and inference.
 - **Multiturn context is passed as token ids, not text** — decode→encode is not identity in this
   vocabulary (`<`, `>`, `/` are special tokens).
+- **Accounts and history (serve v3):** `serve/play_store.py` owns a SQLite store (PBKDF2 users, hashed
+  cookie sessions, conversations, messages with `reply_ids` + per-turn `meta`); logged-in chats send a
+  `conversation_id`, the server rebuilds the multi-turn prompt from the DB and the worker thread saves the
+  exchange. Anonymous visitors keep the stateless client-history path. `serve/play_titles.py` queues a
+  ≤24-token title generation on the same worker after the first exchange, using the same loaded weights.
 - **Single worker thread + FIFO queue** (one generation at a time); decoding uses the recurrent path,
   so per-token cost does not grow with context. On the local RTX 3070 it serves bf16 at ~25–34 tok/s.
-- **Model:** `checkpoints/retnet_500m_repair_chat`, context 2048, bf16, one worker, `--root_path /play`.
+- **Model:** `checkpoints/posttrain/chat_main_v211_replay`, context 2048, bf16, one worker, `--root_path /play`.
 - Public access is a cloudflared tunnel to `127.0.0.1:8077` (the backend never listens on a public
-  interface). Deployment details and UI features: [`DEPLOY.md`](DEPLOY.md).
+  interface). Deployment details, accounts API, export/import format and UI features:
+  [`DEPLOY.md`](DEPLOY.md) §5–6.
 
 ## 5. Package boundary rules
 

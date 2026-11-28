@@ -34,6 +34,10 @@
   header{display:flex;align-items:center;gap:10px;padding:11px 16px;
     border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
   header h1{font-size:15px;margin:0;font-weight:600}
+  .model-select{width:auto;min-width:170px;max-width:250px;padding:5px 9px;font-size:12.5px;
+    font-weight:600;background:var(--panel2);color:var(--fg);border:1px solid var(--accent);
+    border-radius:8px;cursor:pointer}
+  .model-select[hidden]{display:none}
   .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:0 0 auto}
   .dot.ok{background:var(--accent2)} .dot.busy{background:var(--warn)}
   .stat{color:var(--muted);font-size:12px}
@@ -132,6 +136,82 @@
     padding:7px 9px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
   .note b{color:var(--warn);font-weight:600}
 
+  /* ---------- v3：壳层 / 会话侧栏 / 登录弹窗 / 数据菜单 ---------- */
+  #shell{flex:1;display:flex;min-height:0;width:100%}
+  #chatcol{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+  .lbl-short{display:none}
+  header .authbox{display:flex;align-items:center;gap:8px;min-width:0}
+  .auth-name{color:var(--muted);font-size:12.5px;max-width:9em;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  #btnDrawer{display:none}
+  /* 侧栏：桌面固定左列，手机为抽屉（见下方媒体查询） */
+  #sidebar{display:none;flex:0 0 250px;width:250px;flex-direction:column;min-height:0;
+    background:var(--panel);border-right:1px solid var(--line)}
+  body.logged-in #sidebar{display:flex}
+  .sb-head{display:flex;gap:6px;align-items:center;padding:10px;border-bottom:1px solid var(--line)}
+  .sb-head .newbtn{flex:1}
+  .sb-close{display:none;flex:0 0 auto;min-width:40px;padding:6px 8px;font-size:18px;line-height:1}
+  .conv-list{flex:1;min-height:0;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:4px}
+  .conv-item{display:flex;align-items:flex-start;gap:6px;padding:8px 6px 8px 9px;border-radius:8px;
+    border:1px solid transparent;cursor:pointer;min-height:44px}
+  .conv-item:hover{background:var(--panel2)}
+  .conv-item.active{background:var(--panel2);border-color:var(--accent)}
+  .conv-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .conv-title{font-size:13px;line-height:1.4;word-break:break-word;display:-webkit-box;
+    -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .conv-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--muted);font-size:11px}
+  .conv-pending{color:var(--warn);font-size:10.5px}
+  .conv-del{flex:0 0 auto;min-width:32px;min-height:32px;padding:2px 7px;font-size:15px;line-height:1;
+    color:var(--muted);background:transparent;border-color:transparent;border-radius:7px}
+  .conv-del:hover{color:var(--err);border-color:var(--err)}
+  .conv-empty,.conv-err{color:var(--muted);font-size:12.5px;text-align:center;
+    padding:16px 8px;line-height:1.6;word-break:break-word}
+  .conv-err{color:var(--err);text-align:left;padding:6px 8px;font-size:12px}
+  .sb-foot{padding:8px 10px;border-top:1px solid var(--line);color:var(--muted);
+    font-size:11.5px;line-height:1.5}
+  #drawerOverlay{position:fixed;inset:0;z-index:39;display:none;background:rgba(0,0,0,.45)}
+  body.drawer-open #drawerOverlay{display:block}
+  /* 登录 / 注册弹窗 */
+  #authDlg{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
+    padding:18px;background:rgba(0,0,0,.5)}
+  #authDlg.on{display:flex}
+  .dlg{position:relative;width:100%;max-width:360px;max-height:calc(100dvh - 36px);overflow-y:auto;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;
+    box-shadow:0 18px 50px rgba(0,0,0,.35)}
+  .dlg-close{position:absolute;top:8px;right:8px;min-width:40px;min-height:40px;padding:2px 8px;
+    font-size:18px;line-height:1;color:var(--muted);background:transparent;border-color:transparent}
+  .dlg-close:hover{color:var(--fg)}
+  .dlg-tabs{display:flex;gap:6px;margin:2px 0 14px}
+  .dlg-tabs .tab{flex:1;padding:9px 0;border-radius:8px;background:transparent;
+    border-color:transparent;color:var(--muted);font-weight:600}
+  .dlg-tabs .tab.active{background:var(--panel2);border-color:var(--line);color:var(--fg)}
+  .dlg-title{margin:0 0 12px;font-size:16px;font-weight:600}
+  .dlg label{display:flex;flex-direction:column;gap:5px;margin-bottom:11px;
+    font-size:12.5px;color:var(--muted)}
+  .dlg input{min-height:40px}
+  .dlg-err{min-height:18px;margin:0 0 8px;color:var(--err);font-size:12.5px;line-height:1.4;
+    word-break:break-word}
+  .dlg .submit{width:100%;min-height:42px;font-size:14px}
+  .dlg-note{margin-top:12px;color:var(--muted);font-size:11.5px;line-height:1.55}
+  /* 导出 / 导入：header 里的小菜单 */
+  .menu-wrap{position:relative;display:inline-block}
+  .menu{display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:50;min-width:236px;
+    padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    box-shadow:0 14px 40px rgba(0,0,0,.35);flex-direction:column;gap:2px}
+  .menu.on{display:flex}
+  .menu button{width:100%;text-align:left;padding:9px 10px;min-height:40px;font-size:13px;
+    background:transparent;border-color:transparent}
+  .menu button:hover{background:var(--panel2)}
+  .menu-note{padding:6px 8px;margin-top:4px;border-top:1px solid var(--line);color:var(--muted);
+    font-size:11px;line-height:1.5}
+  #toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));z-index:70;
+    max-width:calc(100vw - 32px);padding:9px 14px;border-radius:10px;background:var(--panel2);
+    border:1px solid var(--line);color:var(--fg);font-size:13px;
+    box-shadow:0 10px 30px rgba(0,0,0,.3);opacity:0;pointer-events:none;
+    transform:translateX(-50%);transition:opacity .18s ease}
+  #toast.on{opacity:1}
+  #toast.err{border-color:var(--err);color:var(--err)}
+
   @media (max-width: 640px){
     body{font-size:14.5px}
     header{padding:9px 12px;gap:8px}
@@ -173,27 +253,85 @@
     footer{padding:6px 12px}
     .hint{margin:8px 0}
   }
+
+  /* ---------- v3 响应式：侧栏抽屉 / 弹窗 / 数据菜单 ---------- */
+  @media (max-width: 899px){
+    /* 手机：侧栏改成抽屉，默认移出屏幕；是否显示由 body.logged-in 决定（display 规则见上） */
+    #sidebar{position:fixed;top:0;left:0;bottom:0;z-index:40;
+      width:min(290px,86vw);flex:0 0 auto;
+      transform:translateX(-102%);transition:transform .2s ease;
+      box-shadow:6px 0 30px rgba(0,0,0,.35)}
+    body.drawer-open #sidebar{transform:translateX(0)}
+    body.logged-in #btnDrawer{display:inline-block}
+    .sb-close{display:inline-block}
+  }
+  @media (min-width: 900px){
+    #btnDrawer{display:none}
+    .sb-close{display:none}
+  }
+  @media (max-width: 640px){
+    .lbl-full{display:none}
+    .lbl-short{display:inline}
+    .dlg{padding:16px}
+    .dlg-tabs .tab{min-height:42px}
+    .sb-head{padding:9px}
+    #sidebar .newbtn{min-height:42px}
+    .conv-item{padding:9px 6px 9px 9px}
+    .conv-del{min-width:40px;min-height:40px;font-size:16px}
+    .conv-title{font-size:13.5px}
+    .dlg label{font-size:13px}
+    .presets button{min-height:40px}
+    .menu{min-width:min(260px,calc(100vw - 24px))}
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>RetNet 0.5B · play</h1>
+  <select id="modelSelect" class="model-select" aria-label="切换模型" hidden></select>
   <span class="dot" id="dot"></span>
   <span class="stat" id="stat">连接中…</span>
   <span class="spacer"></span>
-  <button id="btnTheme" title="切换日间/夜间">☀ 日间</button>
-  <button id="btnSet">设置</button>
-  <button id="btnClear">清空</button>
+  <button id="btnDrawer" type="button" title="会话列表" aria-label="打开会话列表"><span aria-hidden="true">☰</span><span class="lbl-full"> 会话</span></button>
+  <button id="btnTheme" type="button" title="切换日间/夜间"><span id="themeIcon">☀</span><span class="lbl-full" id="themeText"> 日间</span></button>
+  <button id="btnSet" type="button">设置</button>
+  <span class="menu-wrap" id="ioWrap">
+    <button id="btnIO" type="button" title="导出 / 导入对话" aria-haspopup="menu" aria-expanded="false">数据</button>
+    <div class="menu" id="ioMenu" role="menu" aria-label="导出 / 导入">
+      <button id="btnExportJson" type="button" role="menuitem">导出数据版（JSON）</button>
+      <button id="btnExportTxt" type="button" role="menuitem">导出纯文本（TXT）</button>
+      <button id="btnImport" type="button" role="menuitem">导入数据版（JSON）…</button>
+      <div class="menu-note">数据版保留对话参数与统计；纯文本只有对话内容。匿名导入是临时对话，登录后导入才会保存。</div>
+    </div>
+  </span>
+  <button id="btnClear" type="button">清空</button>
+  <span class="authbox" id="authBox">
+    <button id="btnLogin" type="button"><span class="lbl-full">登录 / 注册</span><span class="lbl-short">登录</span></button>
+    <span class="auth-name" id="authName" hidden></span>
+    <button id="btnLogout" type="button" hidden>退出</button>
+  </span>
 </header>
 
+<div id="shell">
+  <aside id="sidebar" aria-label="会话列表">
+    <div class="sb-head">
+      <button class="primary newbtn" id="btnNewConv" type="button">＋ 新对话</button>
+      <button class="sb-close" id="btnDrawerClose" type="button" aria-label="关闭会话列表">×</button>
+    </div>
+    <div class="conv-list" id="convList"></div>
+    <div class="sb-foot" id="sbFoot">对话自动保存在服务器上 · 双击标题可重命名</div>
+  </aside>
+  <div id="drawerOverlay"></div>
+  <div id="chatcol">
 <main id="log">
   <div class="hint">
-    和一个 <b>504M 参数</b>的 RetNet 小模型聊天。它是角色扮演/闲聊向的，<b>不懂技术知识</b>，
-    问知识题会一本正经地编。推理在本地一张 3070 上跑，<b>同时只服务一个人</b>——慢的话是有人排队。
-    <br><br><b>2026-10-29 更新：默认已启用「简洁：直接回答」指令</b>（否则这个模型容易写一长段没闭合的
-    <code>&lt;think&gt;</code> 推理，很少直接给答案）。想换人设或关掉，打开「设置」改指令，点「清空」
-    恢复无指令；你的修改会记住。<code>&lt;think&gt;</code> 推理段默认自动折叠，<b>没闭合时会亮黄提示并
-    替你展开</b>。
+    本地 RTX 3070 实机运行的 <b>0.5B RetNet 家族</b>对话服务（支持顶部实时热切换双模型，严格 O(1) 显存、零全局 KV Cache）：
+    <br><br><b>2026-11-28 全新上线 SWA-RetNet-v2（513M · 4k 上下文，默认）</b>：从零重训的现代化混合线性架构
+    （19 层多尺度门控 Delta-Retention + 5 层局部滑窗 SWA <code>W=512</code>，32k 中英双语词表，5.45B 干净预训练 + 两阶段双语 SFT），
+    <b>原生支持 4096 上下文</b>、自然中英多轮闲聊、跨窗口信息更新与防编造，彻底消除旧版未闭合 <code>&lt;think&gt;</code> 问题；
+    同时已移除旧版 8 轮硬截断，改为按 <b>2k / 4k Token 预算</b>动态投喂完整对话历史。
+    <br><br><b>对照保留 v21.3-chat（504M · 2k 旧版）</b>：可在顶部下拉框一键切回旧版标量 RetNet 直观对比；
+    右上角仍支持「登录 / 注册」保存云端会话与「数据」JSON/TXT 导出导入。
   </div>
 </main>
 
@@ -203,31 +341,44 @@
       <label class="wide">指令 / 角色设定（system prompt）
         <textarea id="system" rows="2" placeholder="例如：你是李欣怡，一个话不多的软件工程师，回答简短直接。"></textarea>
         <div class="presets">
+          <button data-sys="你是汐（小汐 / Tide），一个轻松幽默、温暖自然、有朋友感的双语对话伙伴，底层是 513M 参数的 SWA-RetNet-v2 本地模型。基础常识认真答准；遇到超纲或记不清的问题，大方承认不会，再笑着给一个明确标明整活的「汐式野生脑洞版」供大家图一乐。" id="presetTide">人设：汐 / Tide</button>
           <button data-sys="你是李欣怡，一个话不多的软件工程师，回答简短、直接、口语化。">人设：工程师</button>
           <button data-sys="你是一只傲娇的猫娘，说话带点撒娇，偶尔用「喵」，但不要每句都加。">人设：猫娘</button>
           <button data-sys="你是一个吐槽役助手，回答犀利幽默，但不刻薄。">人设：吐槽役</button>
-          <button data-sys="你是一个说话简短直接的助手：每次回答控制在两句话内，先给结论，不解释推理过程，不列清单。" id="presetConcise">简洁：直接回答（默认）</button>
+          <button data-sys="你是一个自然、友善、简洁的中文对话助手。" id="presetNatural">自然中文助手（v2 默认）</button>
+          <button data-sys="你是一个说话简短直接的助手：每次回答控制在两句话内，先给结论，不解释推理过程，不列清单。" id="presetConcise">简洁：直接回答（v21 默认）</button>
           <button data-sys="">清空</button>
         </div>
       </label>
       <div class="ctx-row wide">
         <label>上下文长度（token）
           <select id="context">
-            <option value="512">512（最快，记不住前面）</option>
+            <option value="512">512（最快）</option>
             <option value="1024">1024</option>
-            <option value="1536">1536</option>
-            <option value="2048" selected>2048（训练窗口上限）</option>
+            <option value="2048">2048</option>
+            <option value="3072">3072（仅 v2）</option>
+            <option value="4096" selected>4096（v2 原生上限）</option>
           </select>
         </label>
-        <div class="note">
-          训练窗口 <b>2048</b>，本服务不提供 16K 版本（16K 导出的检索仍停在随机水平）。
-          修复后模型实测<b>有效记忆约几百 token</b>：调大这个值不会记得更多，多轮请把关键信息放在最近几轮。
+        <div class="note" id="ctxNote">
+          历史上下文不再按 8 轮硬截断，而是按所选 <b>Token 预算</b>动态保留尽量多的历史轮次。
+          <b>SWA-RetNet-v2</b> 原生支持 <b>4096</b>（19 层 Delta-Retention + 5 层 SWA W=512，严格 O(1) 显存）；
+          <b>v21.3-chat</b> 上限为 <b>2048</b>。
         </div>
       </div>
+      <label>思考模式 / 强度
+        <select id="thinkMode">
+          <option value="auto" selected>自动（按需开启 · ≤384 tok）</option>
+          <option value="off">关闭（直接回答）</option>
+          <option value="low">轻度（简要思考 · ≤160 tok）</option>
+          <option value="medium">标准（分步思考 · ≤420 tok）</option>
+          <option value="high">深度（充分推导 · ≤1024 tok）</option>
+        </select>
+      </label>
       <label>温度 temperature <input type="number" id="temperature" value="0.7" step="0.05" min="0.05" max="1.5"></label>
       <label>top_p <input type="number" id="top_p" value="0.9" step="0.05" min="0.05" max="1"></label>
       <label>top_k <input type="number" id="top_k" value="40" step="5" min="1" max="200"></label>
-      <label>最多生成 token <input type="number" id="max_new_tokens" value="384" step="20" min="16" max="512"></label>
+      <label>最多生成 token <input type="number" id="max_new_tokens" value="1024" step="64" min="16" max="2048"></label>
       <label>重复惩罚 <input type="number" id="repetition_penalty" value="1.1" step="0.02" min="1" max="1.5"></label>
     </div>
     <div class="hyper" id="hyper"></div>
@@ -240,17 +391,58 @@
       <span id="tip"></span><span class="spacer"></span><span id="meta"></span>
     </div>
   </div>
+  </div>
 </footer>
+  </div><!-- /#chatcol -->
+</div><!-- /#shell -->
+
+<!-- 登录 / 注册弹窗 -->
+<div id="authDlg" role="presentation" aria-hidden="true">
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <button class="dlg-close" id="btnAuthClose" type="button" aria-label="关闭">×</button>
+    <div class="dlg-tabs" role="tablist" aria-label="登录或注册">
+      <button class="tab active" id="tabLogin" type="button" role="tab" aria-selected="true">登录</button>
+      <button class="tab" id="tabRegister" type="button" role="tab" aria-selected="false">注册</button>
+    </div>
+    <h2 class="dlg-title" id="authTitle">登录</h2>
+    <form id="authForm" novalidate>
+      <label>用户名
+        <input id="authUser" type="text" maxlength="24" autocomplete="username" spellcheck="false"
+               placeholder="3–24 位：中文、字母、数字、._-">
+      </label>
+      <label>密码
+        <input id="authPass" type="password" maxlength="72" autocomplete="current-password"
+               placeholder="6–72 位">
+      </label>
+      <div class="dlg-err" id="authErr" role="alert"></div>
+      <button class="primary submit" id="authSubmit" type="submit">登录</button>
+    </form>
+    <div class="dlg-note">登录后对话会保存在服务器上，换一个设备也能接着聊。只支持用户名 + 密码，不收集邮箱。</div>
+  </div>
+</div>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 // 全部相对路径：页面在 /play/ 下 → api/* 解析成 /play/api/*
 const API = "api";
 const $ = (id) => document.getElementById(id);
 const log = $("log"), input = $("input");
-const history = [];                 // [{user, reply_ids}] —— id 由服务端回传
+/* v3：当前打开的对话消息（匿名模式=纯本地；登录=服务器对话的本地副本）。
+   统一结构 {role, content, reply_ids, meta, created_at}；导出「数据版」和匿名多轮 history 都读它。 */
+const messages = [];
+let session = { accounts: null, user: null };  // accounts: null 未知 / false 旧版无账号 / true 支持账号
+let conversations = [];                         // 侧栏列表（服务端 updated_at DESC）
+let activeConvId = null;                        // 当前打开的会话 id（匿名/临时对话为 null）
+let convListError = "";                         // 侧栏列表加载错误（非阻塞提示）
+let titlePollToken = 0;                         // 标题轮询代号：切会话/退出登录时作废旧轮询
+const convFirstUser = {};                       // convId -> 首条用户消息（标题为空时的兜底）
 let controller = null, busy = false;
 let currentJobId = null;            // 服务端任务 id（点「停止」时用它调 /api/cancel）
-let modelInfo = { params: 0, device: "?", dtype: "?", model: "" };
+let modelInfo = { params: 0, device: "?", dtype: "?", model: "", modelFull: "", id: "", label: "", context_max: 4096 };
+let availableModels = [];           // /api/health 返回的可用模型列表（支持双模型切换）
+let selectedModelId = "";           // 用户当前选中的模型 id（如 "v2" | "v21"）
+try { selectedModelId = localStorage.getItem("retnet_model") || ""; } catch (e) {}
 
 const qs = new URLSearchParams(location.search);
 const token = qs.get("t") || localStorage.getItem("retnet_token") || "";
@@ -261,8 +453,9 @@ const withToken = (u) => token ? (u + (u.includes("?") ? "&" : "?") + "t=" + enc
 function applyTheme(t){
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem("retnet_theme", t); } catch (e) {}
-  const b = $("btnTheme");
-  if (b) b.textContent = (t === "light") ? "🌙 夜间" : "☀ 日间";
+  const icon = $("themeIcon"), label = $("themeText");
+  if (icon) icon.textContent = (t === "light") ? "🌙" : "☀";
+  if (label) label.textContent = (t === "light") ? " 夜间" : " 日间";
 }
 applyTheme(localStorage.getItem("retnet_theme")
   || ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark"));
@@ -271,7 +464,79 @@ $("btnTheme").onclick = () => applyTheme(document.documentElement.dataset.theme 
 /* ---- 指令默认值：「简洁：直接回答」（2026-10-29 免费修复默认行为） ----
    本地实测（18 条中英提示词）：无指令时 17/18 次生成撞 200-token 上限、15/18 留下未闭合
    <think>；同一套权重加这条指令后降到 6/18、2/18。用户改过的指令会记住；点「清空」可恢复无指令。 */
+const TIDE_DEFAULT_SYSTEM = "你是汐（小汐 / Tide），一个轻松幽默、温暖自然、有朋友感的双语对话伙伴，底层是 513M 参数的 SWA-RetNet-v2 本地模型。基础常识认真答准；遇到超纲或记不清的问题，大方承认不会，再笑着给一个明确标明整活的「汐式野生脑洞版」供大家图一乐。";
+const V2_DEFAULT_SYSTEM = "你是一个自然、友善、简洁的中文对话助手。";
 const DEFAULT_SYSTEM = "你是一个说话简短直接的助手：每次回答控制在两句话内，先给结论，不解释推理过程，不列清单。";
+const LEGACY_DEFAULT_SYSTEM = "你是一个人工智能助手，请回答用户的问题：";
+const KNOWN_DEFAULT_SYSTEMS = new Set([TIDE_DEFAULT_SYSTEM, V2_DEFAULT_SYSTEM, DEFAULT_SYSTEM, LEGACY_DEFAULT_SYSTEM]);
+const THINK_MODE_LABELS = {auto: "自动", off: "关闭", low: "轻", medium: "中", high: "深"};
+try {
+  const savedThink = localStorage.getItem("retnet_think_mode");
+  if (savedThink && $("thinkMode") && THINK_MODE_LABELS[savedThink]) $("thinkMode").value = savedThink;
+} catch (e) {}
+if ($("thinkMode")){
+  $("thinkMode").addEventListener("change", () => {
+    try { localStorage.setItem("retnet_think_mode", $("thinkMode").value); } catch (e) {}
+    renderHyper();
+  });
+}
+
+function activeModelMeta(){
+  return availableModels.find(m => m.id === selectedModelId) || availableModels[0] || null;
+}
+function syncContextOptionsForModel(meta, preferMax){
+  const maxCtx = (meta && meta.context_max) ? Number(meta.context_max) : 2048;
+  const sel = $("context");
+  if (!sel) return;
+  Array.from(sel.options).forEach(opt => {
+    const v = Number(opt.value);
+    opt.disabled = v > maxCtx;
+    opt.hidden = v > maxCtx;
+  });
+  const cur = Number(sel.value);
+  if (preferMax || cur > maxCtx || !cur){
+    sel.value = String(maxCtx >= 4096 ? 4096 : 2048);
+  }
+  const note = $("ctxNote");
+  if (note && meta){
+    if (meta.kind === "v2"){
+      note.innerHTML = '<b>SWA-RetNet-v2</b> 原生支持 <b>' + maxCtx + '</b> token（19 层多尺度门控 Delta-Retention + 5 层局部 SWA W=512，严格 O(1) 显存）；历史轮次按 Token 预算动态投喂，无 8 轮硬截断。';
+    } else {
+      note.innerHTML = '<b>v21.3-chat（旧版）</b>训练窗口上限 <b>' + maxCtx + '</b> token，保留作新旧架构对比；如需 4k 长对话与跨窗口事实更新，建议顶部切换回 <b>SWA-RetNet-v2</b>。';
+    }
+  }
+}
+function applySelectedModel(newId, userTriggered){
+  const prevMeta = activeModelMeta();
+  selectedModelId = newId;
+  const meta = activeModelMeta();
+  if (!meta) return;
+  selectedModelId = meta.id;
+  try { localStorage.setItem("retnet_model", meta.id); } catch (e) {}
+  const sel = $("modelSelect");
+  if (sel && sel.value !== meta.id) sel.value = meta.id;
+  modelInfo.id = meta.id;
+  modelInfo.label = meta.label;
+  modelInfo.params = meta.params;
+  modelInfo.modelFull = meta.model || meta.id;
+  modelInfo.model = meta.label || (meta.model || "").split(/[\\/]/).pop();
+  modelInfo.context_max = meta.context_max || 2048;
+  syncContextOptionsForModel(meta, !!userTriggered || (prevMeta && prevMeta.id !== meta.id));
+  // 若用户未自定义 system prompt（仍处于内置默认值），切换模型时同步切换该模型的推荐默认指令
+  const curSys = $("system").value.trim();
+  if (meta.default_system && (curSys === "" && !userTriggered || KNOWN_DEFAULT_SYSTEMS.has(curSys))){
+    $("system").value = meta.default_system;
+    try { localStorage.setItem("retnet_system", meta.default_system); } catch (e) {}
+    markPreset();
+  }
+  renderHyper();
+  if (userTriggered) showToast("已切换模型：" + meta.label);
+}
+if ($("modelSelect")){
+  $("modelSelect").addEventListener("change", () => {
+    applySelectedModel($("modelSelect").value, true);
+  });
+}
 function markPreset(){
   const cur = $("system").value.trim();
   document.querySelectorAll(".presets button").forEach(b => {
@@ -280,7 +545,7 @@ function markPreset(){
 }
 try {
   const saved = localStorage.getItem("retnet_system");
-  $("system").value = (saved === null) ? DEFAULT_SYSTEM : saved;
+  $("system").value = (saved === null || saved.trim() === LEGACY_DEFAULT_SYSTEM) ? DEFAULT_SYSTEM : saved;
 } catch (e) { $("system").value = DEFAULT_SYSTEM; }
 $("btnSet").onclick = () => { $("settings").classList.toggle("on"); renderHyper(); };
 /* 可直接用 …/play/#settings 打开设置面板（便于截图/远程指导） */
@@ -297,12 +562,23 @@ $("system").addEventListener("input", () => {
   markPreset();
 });
 markPreset();
+/* 「清空」语义：匿名模式=清空本地对话（v2 行为）；登录模式=开一条新对话。
+   正在生成时按契约要确认（会丢弃这次回复），确认后先停掉服务端任务再开新对话。 */
 $("btnClear").onclick = () => {
-  history.length = 0; log.innerHTML = ""; $("meta").textContent = "";
-  const d = document.createElement("div");
-  d.className = "hint";
-  d.innerHTML = '已清空。它是角色扮演/闲聊向的 0.5B 小模型，<b>知识类问题会瞎编</b>。';
-  log.appendChild(d);
+  if (isLoggedIn()){
+    if (busy){
+      if (!confirm("正在生成回复，清空会丢弃这次回复并开始新对话。确定吗？")) return;
+      stopStream();
+      newConversation({force: true});
+      return;
+    }
+    newConversation();
+    return;
+  }
+  messages.length = 0;
+  log.innerHTML = ""; $("meta").textContent = "";
+  log.appendChild(makeHint(anonymousClearedHint()));
+  renderTip();
 };
 
 /* ---- 输入栏上方的超参小字 ---- */
@@ -313,7 +589,7 @@ function sysLabel(){
 }
 function renderHyper(){
   const bits = [
-    `<b>${modelInfo.model || "retnet_500m_v15b_ep3"}</b>`,
+    `<b>${modelInfo.model || "chat_main_v211_replay"}</b>`,
     `${(modelInfo.params / 1e6).toFixed(0)}M`,
     `${modelInfo.device}/${modelInfo.dtype}`,
     `temp <b>${$("temperature").value}</b>`,
@@ -323,12 +599,17 @@ function renderHyper(){
     `ctx <b>${$("context").value}</b>`,
     `rep <b>${$("repetition_penalty").value}</b>`,
   ];
+  const meta = activeModelMeta();
+  if (meta && meta.kind === "v2" && $("thinkMode")){
+    const tm = $("thinkMode").value || "auto";
+    bits.push(`think <b>${THINK_MODE_LABELS[tm] || tm}</b>`);
+  }
   const s = sysLabel();
   if (s) bits.push(`<span class="sys-bit">指令：${escapeHtml(s)}</span>`);
   $("hyper").innerHTML = bits.join(" · ");
 }
-["temperature","top_p","top_k","max_new_tokens","context","repetition_penalty","system"]
-  .forEach(id => { $(id).addEventListener("input", renderHyper); $(id).addEventListener("change", renderHyper); });
+["temperature","top_p","top_k","max_new_tokens","context","repetition_penalty","system","thinkMode"]
+  .forEach(id => { if ($(id)) { $(id).addEventListener("input", renderHyper); $(id).addEventListener("change", renderHyper); } });
 
 function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
@@ -336,7 +617,34 @@ async function health(){
   try{
     const r = await fetch(withToken(API + "/health"), {cache: "no-store"});
     const j = await r.json();
-    modelInfo = { params: j.params, device: j.device, dtype: j.dtype, model: (j.model || "").split("/").pop() };
+    const list = Array.isArray(j.models) ? j.models : [];
+    const prevKey = availableModels.map(m => m.id).join(",");
+    const nextKey = list.map(m => m.id).join(",");
+    availableModels = list;
+    modelInfo.device = j.device;
+    modelInfo.dtype = j.dtype;
+    if (list.length){
+      const sel = $("modelSelect");
+      if (sel && prevKey !== nextKey){
+        sel.innerHTML = "";
+        list.forEach(m => {
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = m.label || m.id;
+          sel.appendChild(opt);
+        });
+        sel.hidden = list.length <= 1;
+      }
+      const validSaved = list.some(m => m.id === selectedModelId);
+      const targetId = validSaved ? selectedModelId : (j.default_model || list[0].id);
+      if (prevKey !== nextKey || modelInfo.id !== targetId){
+        applySelectedModel(targetId, false);
+      }
+    } else {
+      modelInfo = { params: j.params, device: j.device, dtype: j.dtype,
+        model: (j.model || "").split(/[\\/]/).pop(), modelFull: j.model || "",
+        id: "v21", label: (j.model || "").split(/[\\/]/).pop(), context_max: j.context_max || 2048 };
+    }
     $("dot").className = "dot " + (j.generating ? "busy" : "ok");
     const bits = [`已服务 ${j.served} 次`];
     if (j.last_tok_per_s) bits.push(`${j.last_tok_per_s} tok/s`);
@@ -590,7 +898,8 @@ function renderAssistant(wrap, raw, opts){
     const holder = wrap.querySelector(".content") || wrap;
     if (!st){ st = document.createElement("div"); st.className = "stats"; holder.appendChild(st); }
     const s = opts.stats;
-    st.textContent = `[prompt ${s.prompt_tokens} tok · gen ${s.gen_tokens} tok · ${s.seconds}s · ${s.tok_per_s} tok/s]`;
+    const mPrefix = s.model_label ? (s.model_label.split(" ")[0] + " · ") : "";
+    st.textContent = `[${mPrefix}prompt ${s.prompt_tokens} tok · gen ${s.gen_tokens} tok · ${s.seconds}s · ${s.tok_per_s} tok/s]`;
     const tag = (txt, warn) => { const sp = document.createElement("span"); if (warn) sp.className = "warn"; sp.textContent = " · " + txt; return sp; };
     // 判据必须来自**文本里有没有未闭合的 <think>**，不能拿"是否命中回合边界"当 think 状态
     // （第一版就是那么错的：没写 <think> 的正常回复也被标成"CoT 未闭合"）
@@ -615,25 +924,81 @@ input.addEventListener("keydown", (e) => {
 function setBusy(b){
   busy = b;
   $("btnSend").disabled = b; $("btnStop").disabled = !b;
-  $("tip").textContent = b ? "生成中…（点『停止』可中断）" : "";
+  /* 生成中禁用导出/导入（契约要求），避免导出到一半的对话 */
+  ["btnExportJson","btnExportTxt","btnImport","btnIO"].forEach(id => {
+    const el = $(id); if (el) el.disabled = b;
+  });
+  $("tip").textContent = b ? "生成中…（点『停止』可中断）" : idleTip();
 }
 
 async function send(){
   const prompt = input.value.trim();
   if (!prompt || busy) return;
+  busy = true;                        // 先占位：创建对话是异步的，连按 Enter 不能起两份请求
+  const logged = isLoggedIn();
+  /* 已登录但还没有打开任何对话（例如刚注册、列表为空）：先建一条，服务端只有拿到
+     conversation_id 才会把消息存进 SQLite。建失败就留在原地，输入框内容不清空。 */
+  if (logged && !activeConvId){
+    $("tip").textContent = "创建对话…";
+    const conv = await createConversation({silent: true});
+    if (!conv){
+      setBusy(false);
+      if (!isLoggedIn()) return;   // 会话过期：handleSessionExpired 已弹窗，别再覆盖提示
+      $("tip").textContent = "创建对话失败，请检查网络后重试";
+      return;
+    }
+    activeConvId = conv.id;
+    conversations = [conv].concat(conversations.filter(c => c.id !== conv.id));
+    renderConvList();
+  }
+  /* 本轮参数快照：导出的 per-message meta 记录「这一轮实际用的参数」，不是导出时的 UI 值 */
+  const turnSystem = $("system").value.trim();
+  const turnCtx = +$("context").value;
+  const turnParams = samplingParams();
+  const nowS = () => Date.now() / 1000;
+  const buildMeta = (extra) => Object.assign({
+    model: modelInfo.modelFull || modelInfo.model || "", context: turnCtx,
+    system: turnSystem || null, params: turnParams,
+  }, extra || {});
+  const userMsg = {
+    role: "user", content: prompt, reply_ids: null, created_at: nowS(),
+    meta: {system: turnSystem || null, context: turnCtx, params: turnParams},
+  };
+  const commitAssistant = (text, replyIds, extraMeta, fullMeta) => {
+    const m = {
+      role: "assistant", content: text, created_at: nowS(),
+      reply_ids: (replyIds && replyIds.length) ? replyIds.slice() : null,
+      meta: fullMeta || buildMeta(extraMeta),
+    };
+    messages.push(m);
+    return m;
+  };
+
   input.value = ""; autoGrow();
+  messages.push(userMsg);
   addMsg("user", prompt);
   const wrap = addMsg("assistant", "");
   const body = wrap.querySelector(".body");
   setBusy(true);
 
   const payload = {
-    prompt, system: $("system").value.trim(), history: history.slice(-8),
-    context: +$("context").value,
-    temperature: +$("temperature").value, top_p: +$("top_p").value,
-    top_k: +$("top_k").value, max_new_tokens: +$("max_new_tokens").value,
-    repetition_penalty: +$("repetition_penalty").value,
+    prompt, system: turnSystem,
+    model: selectedModelId || undefined,
+    thinking_mode: $("thinkMode") ? $("thinkMode").value : "auto",
+    context: turnCtx,
+    temperature: turnParams.temperature, top_p: turnParams.top_p,
+    top_k: turnParams.top_k, max_new_tokens: turnParams.max_new_tokens,
+    repetition_penalty: turnParams.repetition_penalty,
   };
+  if (logged){
+    // 已登录：服务端按 conversation_id 从数据库重建历史（按 2k/4k token 预算动态裁剪）
+    payload.conversation_id = activeConvId;
+    payload.history = [];
+    if (!convFirstUser[activeConvId]) convFirstUser[activeConvId] = prompt.slice(0, 60);
+    updateConvLocal(activeConvId, {preview: prompt.slice(0, 60)});
+  } else {
+    payload.history = clientHistoryFrom(messages).slice(-64);  // 不再 8 轮硬截断，由服务端按 token 预算裁剪
+  }
   controller = new AbortController();
   currentJobId = null;
   let raw = "", running = true;
@@ -646,7 +1011,19 @@ async function send(){
     });
     if (!res.ok){
       const j = await res.json().catch(() => ({}));
-      body.innerHTML = `<span class="err">请求被拒：${escapeHtml(j.error || res.status)}</span>`;
+      if (res.status === 401 && payload.conversation_id){
+        // 会话过期：这条消息没发出去；重新登录后可重发
+        body.innerHTML = '<span class="err">登录已过期，请重新登录（这条消息没有发出去）。</span>';
+        handleSessionExpired();
+      } else if (res.status === 404 && payload.conversation_id){
+        // 对话已被别处删除：清掉 activeConvId，列表刷新后让用户开新对话
+        body.innerHTML = '<span class="err">对话不存在（可能已在别处删除）。已刷新列表，点「新对话」重新开始。</span>';
+        activeConvId = null;
+        refreshConversations({silent: true});
+      } else {
+        body.innerHTML = `<span class="err">请求被拒：${escapeHtml(j.error || res.status)}</span>`;
+      }
+      if (messages.length && messages[messages.length - 1] === userMsg) messages.pop();
       setBusy(false); return;
     }
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -672,14 +1049,34 @@ async function send(){
           // （实测：模型写 "\n用户：" 时先吐出"用户"，下一个 token 才匹配上，那句就撤不回了）
           if (typeof ev.text === "string") raw = ev.text;
           renderAssistant(wrap, raw, {streaming: false, stats: ev});
-          if (ev.reply_ids && ev.reply_ids.length){
-            history.push({user: prompt, reply_ids: ev.reply_ids});
-            if (history.length > 10) history.shift();
+          const serverMeta = (ev.meta && typeof ev.meta === "object") ? ev.meta : null;
+          if (serverMeta){
+            // done.meta 是服务端记录的「这一轮实际参数/统计」，比前端快照更权威（参数被夹紧过）
+            userMsg.meta = {
+              model: serverMeta.model, context: serverMeta.context,
+              system: (serverMeta.system != null ? serverMeta.system : null),
+              params: serverMeta.params || turnParams,
+            };
+            commitAssistant(raw, ev.reply_ids, null, serverMeta);
+          } else {
+            commitAssistant(raw, ev.reply_ids, {
+              stop_reason: ev.stop_reason || null,
+              gen_tokens: ev.gen_tokens, prompt_tokens: ev.prompt_tokens,
+              seconds: ev.seconds, tok_per_s: ev.tok_per_s,
+              finished: !!ev.finished, cancelled: !!ev.cancelled, think_open: !!ev.think_open,
+            });
+          }
+          if (payload.conversation_id){
+            // done 里的 conversation_id 是权威值（懒创建/服务端可能重新对齐）
+            if (ev.conversation_id) activeConvId = ev.conversation_id;
+            if (ev.title_pending && activeConvId) startTitlePoll(activeConvId);
           }
           currentJobId = null;
           running = false;
         } else if (ev.type === "error"){
           body.innerHTML = `<span class="err">生成失败：${escapeHtml(ev.message)}</span>`;
+          if (raw) commitAssistant(raw, null, {stop_reason: "error", cancelled: false});
+          else if (messages.length && messages[messages.length - 1] === userMsg) messages.pop();
           running = false;
         }
       }
@@ -687,9 +1084,14 @@ async function send(){
   }catch(e){
     if (e.name !== "AbortError") body.innerHTML = `<span class="err">连接中断：${escapeHtml(e.message)}</span>`;
     else { renderAssistant(wrap, raw, {streaming: false}); $("tip").textContent = "已停止"; }
+    /* 已经显示出来的半截回复也记进 messages（导出时保留用户看到的内容）；没有内容就撤掉这条用户消息 */
+    if (raw) commitAssistant(raw, null, {stop_reason: "cancelled", cancelled: true});
+    else if (messages.length && messages[messages.length - 1] === userMsg) messages.pop();
   }finally{
     setBusy(false); controller = null;
     $("meta").textContent = `${((performance.now() - t0) / 1000).toFixed(1)}s`;
+    /* 登录模式：成功/中断后都刷新列表（updated_at 排序），只重画侧栏、不动当前对话 */
+    if (payload.conversation_id && isLoggedIn()) refreshConversations({silent: true});
   }
 }
 $("btnSend").onclick = send;
@@ -707,12 +1109,874 @@ function cancelServerJob(){
     }).catch(() => {});
   } catch (e) {}
 }
-$("btnStop").onclick = () => {
+function stopStream(){
   cancelServerJob();
   $("tip").textContent = "已停止";
   if (controller) controller.abort();
-};
+}
+$("btnStop").onclick = stopStream;
 window.addEventListener("pagehide", cancelServerJob);
+
+/* ======================================================================
+   v3：账号（登录/注册/退出）、服务器端保存的对话、导出 / 导入数据
+   契约见 logs/play_v3_contract.md。所有请求都用相对路径 api/*（由 API 常量
+   和 withToken 拼出），cookie 是同源会话，?t= 共享口令仍由 withToken 负责。
+   ====================================================================== */
+
+function isLoggedIn(){ return !!(session.user && session.accounts === true); }
+
+function idleTip(){
+  if (busy) return "生成中…（点『停止』可中断）";
+  if (isLoggedIn()) return "已登录 · 对话自动保存在服务器上";
+  return "匿名模式 · 登录后可保存对话记录";
+}
+function renderTip(){ if (!busy) $("tip").textContent = idleTip(); }
+
+/* ---- 通用 JSON 请求：始终相对 api/...，自动带 ?t= 共享口令 ---- */
+async function apiJSON(path, opts){
+  opts = opts || {};
+  const init = {cache: "no-store", credentials: "same-origin"};
+  if (opts.method) init.method = opts.method;
+  if (opts.body !== undefined){
+    init.method = init.method || "POST";
+    init.headers = {"Content-Type": "application/json"};
+    init.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(withToken(API + path), init);
+  let data = {};
+  try {
+    const txt = await res.text();
+    if (txt) data = JSON.parse(txt);
+  } catch (e) { data = {}; }
+  return {ok: res.ok, status: res.status, data: data};
+}
+
+/* ---- 轻提示（网络/列表错误等非阻塞提示） ---- */
+let toastTimer = null;
+function showToast(msg, isErr){
+  const t = $("toast");
+  if (!t) return;
+  t.textContent = msg || "";
+  t.classList.toggle("err", !!isErr);
+  t.classList.add("on");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ t.classList.remove("on"); }, 2600);
+}
+
+/* ---- 登录 / 注册弹窗 ---- */
+let authTab = "login";
+let authSubmitting = false;
+function setAuthError(msg){ $("authErr").textContent = msg || ""; }
+function renderAuthTabs(){
+  const login = authTab === "login";
+  $("tabLogin").classList.toggle("active", login);
+  $("tabRegister").classList.toggle("active", !login);
+  $("tabLogin").setAttribute("aria-selected", login ? "true" : "false");
+  $("tabRegister").setAttribute("aria-selected", login ? "false" : "true");
+  $("authTitle").textContent = login ? "登录" : "注册";
+  $("authSubmit").textContent = login ? "登录" : "注册";
+  $("authPass").setAttribute("autocomplete", login ? "current-password" : "new-password");
+  $("authPass").value = "";
+  setAuthError("");
+}
+function openAuthDlg(tab){
+  authTab = (tab === "register") ? "register" : "login";
+  closeIoMenu();
+  closeDrawer();
+  renderAuthTabs();
+  $("authDlg").classList.add("on");
+  $("authDlg").setAttribute("aria-hidden", "false");
+  setTimeout(function(){ try { $("authUser").focus(); $("authUser").select(); } catch (e) {} }, 30);
+}
+function closeAuthDlg(){
+  $("authDlg").classList.remove("on");
+  $("authDlg").setAttribute("aria-hidden", "true");
+  setAuthError("");
+}
+async function submitAuth(){
+  if (authSubmitting) return;
+  const username = $("authUser").value.trim();
+  const password = $("authPass").value;
+  if (!username){ setAuthError("请输入用户名"); try { $("authUser").focus(); } catch (e) {} return; }
+  if (!password){ setAuthError("请输入密码"); try { $("authPass").focus(); } catch (e) {} return; }
+  const login = authTab === "login";
+  authSubmitting = true;
+  const btn = $("authSubmit");
+  btn.disabled = true;
+  btn.textContent = login ? "登录中…" : "注册中…";
+  setAuthError("");
+  try{
+    const r = await apiJSON(login ? "/auth/login" : "/auth/register", {method: "POST", body: {username, password}});
+    if (r.ok && r.data && r.data.user){
+      closeAuthDlg();
+      $("authPass").value = "";
+      if (busy) stopStream();               // 匿名生成中登录：切换到账号上下文
+      await enterLoggedIn(r.data.user);
+      showToast(login ? "登录成功" : "注册成功，已自动登录");
+      return;
+    }
+    if (r.ok && r.data && r.data.accounts === false){
+      setAuthError("这个服务没有开启账号功能");
+      return;
+    }
+    if (r.status === 401) setAuthError(r.data.error || "用户名或密码不对");
+    else if (r.status === 400) setAuthError(r.data.error || "用户名或密码格式不对");
+    else if (r.status === 409) setAuthError(r.data.error || "用户名已被占用");
+    else if (r.status === 429) setAuthError(r.data.error || "尝试太频繁，请稍后再试");
+    else if (r.status === 503) setAuthError("服务暂时不可用，请稍后再试");
+    else setAuthError((r.data && r.data.error) || ("请求失败（" + r.status + "）"));
+  }catch(e){
+    setAuthError("网络错误，请检查连接后重试");
+  }finally{
+    authSubmitting = false;
+    btn.disabled = false;
+    btn.textContent = authTab === "login" ? "登录" : "注册";
+  }
+}
+
+/* ---- 登录状态渲染 ---- */
+function renderAuthBox(){
+  const logged = isLoggedIn();
+  document.body.classList.toggle("logged-in", logged);
+  $("btnLogin").hidden = logged || session.accounts === false;
+  $("authName").hidden = !logged;
+  $("authName").textContent = logged ? (session.user.username || "") : "";
+  $("authName").title = logged ? (session.user.username || "") : "";
+  $("btnLogout").hidden = !logged;
+  if (!logged) closeDrawer();
+  renderTip();
+}
+
+/* ---- 退出 / 会话过期：回到匿名模式 ---- */
+function resetSessionUi(){
+  titlePollToken++;
+  session = {accounts: session.accounts === false ? false : true, user: null};
+  conversations = [];
+  activeConvId = null;
+  convListError = "";
+  messages.length = 0;
+  closeDrawer();
+  closeIoMenu();
+  renderAuthBox();
+  renderConvList();
+  $("meta").textContent = "";
+}
+async function doLogout(){
+  if (busy){
+    if (!confirm("正在生成回复，退出登录会中断这次生成。确定吗？")) return;
+    stopStream();
+  }
+  $("btnLogout").disabled = true;
+  try { await apiJSON("/auth/logout", {method: "POST"}); } catch (e) {}
+  $("btnLogout").disabled = false;
+  closeAuthDlg();
+  resetSessionUi();
+  clearLog(anonymousClearedHint());
+  showToast("已退出登录");
+}
+function handleSessionExpired(){
+  if (!isLoggedIn()) return;        // 并发 401 只处理一次
+  const wasBusy = busy;
+  resetSessionUi();
+  if (wasBusy) stopStream();
+  openAuthDlg("login");
+  setAuthError("登录已过期，请重新登录");
+  showToast("登录已过期，请重新登录", true);
+}
+async function enterLoggedIn(user){
+  session = {accounts: true, user: user};
+  titlePollToken++;
+  conversations = [];
+  activeConvId = null;
+  convListError = "";
+  messages.length = 0;
+  closeDrawer();
+  closeIoMenu();
+  renderAuthBox();
+  renderConvList();
+  clearLog("正在加载对话…");
+  await refreshConversations({silent: true});
+  if (!isLoggedIn()) return;                       // 期间会话失效，handleSessionExpired 已弹窗
+  if (conversations.length){
+    const ok = await openConversation(conversations[0].id, {silent: true, force: true});
+    if (!ok && isLoggedIn()) clearLog(loggedInEmptyHint());
+  } else {
+    // 没有任何历史对话：先建一条空的（契约要求登录后打开最近一条或新建）
+    const conv = await createConversation({silent: true});
+    if (!isLoggedIn()) return;
+    if (conv){
+      activeConvId = conv.id;
+      conversations = [conv].concat(conversations.filter(c => c.id !== conv.id));
+      renderConvList();
+    }
+    clearLog(loggedInEmptyHint());
+  }
+  renderAuthBox();
+  $("meta").textContent = "";
+}
+
+/* ---- 纯函数：时间 / 历史 / 参数（导出与静态检查复用） ---- */
+function isoWithOffset(d){
+  const p = function(n){ return (n < 10 ? "0" : "") + n; };
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? "+" : "-";
+  const oh = p(Math.floor(Math.abs(off) / 60)), om = p(Math.abs(off) % 60);
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T"
+    + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) + sign + oh + ":" + om;
+}
+/* 匿名多轮上下文：从统一 messages 里取完整的 (user, assistant) 对（带 reply_ids + assistant 文本 + model 标识，支持跨模型无缝切换与 token 预算裁剪） */
+function clientHistoryFrom(msgs){
+  const out = [];
+  for (let i = 0; i < msgs.length; i++){
+    const u = msgs[i], a = msgs[i + 1];
+    if (u && u.role === "user" && a && a.role === "assistant" && ((a.reply_ids && a.reply_ids.length) || (a.content && a.content.trim()))){
+      out.push({
+        user: u.content,
+        assistant: a.content || "",
+        reply_ids: (a.reply_ids && a.reply_ids.length) ? a.reply_ids.slice() : null,
+        model: (a.meta && (a.meta.model_id || a.meta.model)) || null,
+      });
+      i++;
+    }
+  }
+  return out;
+}
+function samplingParams(){
+  return {
+    temperature: +$("temperature").value, top_p: +$("top_p").value, top_k: +$("top_k").value,
+    max_new_tokens: +$("max_new_tokens").value, repetition_penalty: +$("repetition_penalty").value,
+    no_repeat_ngram_size: 4,
+  };
+}
+function currentParams(){
+  return Object.assign({context: +$("context").value}, samplingParams());
+}
+function lastAssistantMeta(msgs){
+  for (let i = msgs.length - 1; i >= 0; i--){
+    if (msgs[i] && msgs[i].role === "assistant" && msgs[i].meta) return msgs[i].meta;
+  }
+  return null;
+}
+/* 数据版格式（v1）：exported_at/model/conversation/params/messages，逐条保留 reply_ids 与 meta。
+   纯函数，方便 logs/ 下的静态检查直接调用验证键名。 */
+function buildExportData(convMeta, msgs, opts){
+  opts = opts || {};
+  const lastMeta = lastAssistantMeta(msgs);
+  let params;
+  if (lastMeta && lastMeta.params){
+    params = Object.assign({context: lastMeta.context || opts.context || 2048}, lastMeta.params);
+  } else {
+    params = opts.params || currentParams();
+  }
+  const exported = (msgs || []).map(function(m){
+    const o = {role: m.role, content: String(m.content == null ? "" : m.content)};
+    if (m.reply_ids && m.reply_ids.length) o.reply_ids = m.reply_ids.map(Number);
+    if (m.created_at != null) o.created_at = m.created_at;
+    if (m.meta) o.meta = m.meta;
+    return o;
+  });
+  convMeta = convMeta || {};
+  return {
+    format: "retnet-play-conversation",
+    version: 1,
+    exported_at: opts.exportedAt || isoWithOffset(new Date()),
+    model: opts.model || "",
+    conversation: {
+      title: convMeta.title || null,
+      system: (convMeta.system != null) ? convMeta.system : (opts.system != null ? opts.system : null),
+      created_at: (convMeta.created_at != null) ? convMeta.created_at : (exported.length ? exported[0].created_at : null),
+      updated_at: (convMeta.updated_at != null) ? convMeta.updated_at : (exported.length ? exported[exported.length - 1].created_at : null),
+    },
+    params: params,
+    messages: exported,
+  };
+}
+/* 纯文本格式：只保留对话（用户：… / 助手：…），轮与轮之间空一行，不含任何参数 */
+function buildPlainText(msgs){
+  const blocks = [];
+  let cur = [];
+  (msgs || []).forEach(function(m){
+    if (!m) return;
+    if (m.role === "user" && cur.length){ blocks.push(cur); cur = []; }
+    cur.push(m);
+  });
+  if (cur.length) blocks.push(cur);
+  return blocks.map(function(parts){
+    return parts.map(function(m){
+      return (m.role === "user" ? "用户：" : "助手：") + String(m.content == null ? "" : m.content);
+    }).join("\n");
+  }).join("\n\n");
+}
+function normalizeMsg(m){
+  if (!m || (m.role !== "user" && m.role !== "assistant")) return null;
+  let ids = null;
+  if (Array.isArray(m.reply_ids)){
+    ids = m.reply_ids.map(function(x){ return parseInt(x, 10); })
+      .filter(function(x){ return isFinite(x); });
+    if (!ids.length) ids = null;
+  }
+  return {
+    role: m.role,
+    content: String(m.content == null ? "" : m.content),
+    reply_ids: ids,
+    meta: (m.meta && typeof m.meta === "object" && !Array.isArray(m.meta)) ? m.meta : null,
+    created_at: (typeof m.created_at === "number" && isFinite(m.created_at)) ? m.created_at : null,
+  };
+}
+function replaceMessages(list){
+  messages.length = 0;
+  (Array.isArray(list) ? list : []).forEach(function(m){
+    const n = normalizeMsg(m);
+    if (n) messages.push(n);
+  });
+  return messages;
+}
+
+/* ---- 侧栏列表 ---- */
+function convDisplayTitle(c){
+  if (!c) return "新对话";
+  return c.title || convFirstUser[c.id] || c.preview || "新对话";
+}
+function relTime(ts){
+  ts = Number(ts);
+  if (!ts) return "";
+  const diff = Date.now() / 1000 - ts;
+  if (diff < 60) return "刚刚";
+  if (diff < 3600) return Math.floor(diff / 60) + " 分钟前";
+  if (diff < 86400) return Math.floor(diff / 3600) + " 小时前";
+  if (diff < 172800) return "昨天";
+  if (diff < 7 * 86400) return Math.floor(diff / 86400) + " 天前";
+  const d = new Date(ts * 1000);
+  const p = function(n){ return (n < 10 ? "0" : "") + n; };
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+function updateConvLocal(id, patch){
+  const i = conversations.findIndex(function(c){ return c.id === id; });
+  if (i >= 0) conversations[i] = Object.assign({}, conversations[i], patch || {});
+}
+function renderConvList(){
+  const list = $("convList");
+  if (!list) return;
+  list.innerHTML = "";
+  if (convListError){
+    const err = document.createElement("div");
+    err.className = "conv-err";
+    err.textContent = convListError;
+    list.appendChild(err);
+  }
+  if (!conversations.length){
+    if (!convListError){
+      const d = document.createElement("div");
+      d.className = "conv-empty";
+      d.textContent = "还没有对话。发一句话就会自动存下来。";
+      list.appendChild(d);
+    }
+    return;
+  }
+  conversations.forEach(function(c){
+    const row = document.createElement("div");
+    row.className = "conv-item" + (c.id === activeConvId ? " active" : "");
+    row.dataset.id = c.id;
+    row.title = convDisplayTitle(c);
+    const main = document.createElement("div");
+    main.className = "conv-main";
+    const t = document.createElement("div");
+    t.className = "conv-title";
+    t.textContent = convDisplayTitle(c);
+    main.appendChild(t);
+    const meta = document.createElement("div");
+    meta.className = "conv-meta";
+    const time = document.createElement("span");
+    time.className = "conv-time";
+    const ts = c.updated_at || c.created_at || 0;
+    time.dataset.ts = String(ts);
+    time.textContent = relTime(ts);
+    meta.appendChild(time);
+    if (c.title_status === "pending" && !c.title){
+      const pend = document.createElement("span");
+      pend.className = "conv-pending";
+      pend.textContent = "生成标题中…";
+      meta.appendChild(pend);
+    }
+    main.appendChild(meta);
+    row.appendChild(main);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "conv-del";
+    del.title = "删除对话";
+    del.setAttribute("aria-label", "删除对话");
+    del.textContent = "×";
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+}
+
+/* ---- 空状态提示（沿用 v2 的清空语义 + 匿名提示） ---- */
+function makeHint(html){
+  const d = document.createElement("div");
+  d.className = "hint";
+  d.innerHTML = html;
+  return d;
+}
+function clearLog(hintHtml){
+  log.innerHTML = "";
+  if (hintHtml) log.appendChild(makeHint(hintHtml));
+}
+function anonymousClearedHint(){
+  return '已清空。它是角色扮演/闲聊向的 0.5B 小模型，<b>知识类问题会瞎编</b>。'
+    + '<br><br><b>登录后可保存对话历史</b>（右上角「登录 / 注册」）；匿名对话只存在这个页面里，刷新就没了。';
+}
+function loggedInEmptyHint(){
+  return '新对话已就绪，开始聊吧。<b>对话会自动保存在服务器上</b>，刷新或换设备后都能在左侧「会话」里找回。';
+}
+/* 把统一 messages 渲染到聊天区：用户纯文本，助手走现有 Markdown/KaTeX/think 渲染（恢复的消息不带统计行） */
+function renderMessages(){
+  clearLog(null);
+  messages.forEach(function(m){
+    if (m.role === "user"){
+      addMsg("user", m.content);
+      if (activeConvId && !convFirstUser[activeConvId] && m.content){
+        convFirstUser[activeConvId] = m.content.slice(0, 60);
+      }
+    } else if (m.role === "assistant"){
+      const wrap = addMsg("assistant", "");
+      renderAssistant(wrap, m.content, {streaming: false});
+    }
+  });
+}
+
+/* ---- 会话 API ---- */
+async function refreshConversations(opts){
+  opts = opts || {};
+  if (!isLoggedIn()) return conversations;
+  try{
+    const r = await apiJSON("/conversations");
+    if (r.status === 401){ handleSessionExpired(); return conversations; }
+    if (!r.ok) throw new Error("bad status " + r.status);
+    conversations = (r.data && Array.isArray(r.data.conversations)) ? r.data.conversations : [];
+    convListError = "";
+    renderConvList();
+    return conversations;
+  }catch(e){
+    convListError = "对话列表加载失败，请稍后重试";
+    renderConvList();
+    if (!opts.silent) showToast("对话列表加载失败，请检查网络", true);
+    return conversations;
+  }
+}
+async function createConversation(opts){
+  opts = opts || {};
+  try{
+    const sys = $("system").value.trim();
+    const r = await apiJSON("/conversations", {method: "POST", body: sys ? {system: sys} : {}});
+    if (r.status === 401){ handleSessionExpired(); return null; }
+    if (!r.ok || !r.data || !r.data.conversation){
+      if (!opts.silent) showToast((r.data && r.data.error) || "创建对话失败", true);
+      return null;
+    }
+    return r.data.conversation;
+  }catch(e){
+    if (!opts.silent) showToast("创建对话失败，请检查网络", true);
+    return null;
+  }
+}
+async function openConversation(id, opts){
+  opts = opts || {};
+  if (!id) return false;
+  if (busy && !opts.force){ showToast("正在生成回复，请先停止或等待完成"); return false; }
+  closeDrawer();
+  closeIoMenu();
+  let data;
+  try{
+    const r = await apiJSON("/conversations/" + encodeURIComponent(id));
+    if (r.status === 401){ handleSessionExpired(); return false; }
+    if (r.status === 404){
+      showToast("对话不存在或已被删除");
+      refreshConversations({silent: true});
+      return false;
+    }
+    if (!r.ok) throw new Error("bad status " + r.status);
+    data = r.data || {};
+  }catch(e){
+    if (!opts.silent) showToast("打开对话失败，请检查网络", true);
+    return false;
+  }
+  const conv = data.conversation || {};
+  activeConvId = conv.id || id;
+  updateConvLocal(activeConvId, conv);
+  replaceMessages(data.messages);
+  renderConvList();
+  try { renderMessages(); } catch (e) { clearLog(loggedInEmptyHint()); }
+  if (!messages.length) clearLog(loggedInEmptyHint());
+  return true;
+}
+async function deleteConversation(id){
+  const c = conversations.find(function(x){ return x.id === id; });
+  const name = c ? convDisplayTitle(c) : "这个对话";
+  if (!confirm('删除对话「' + name + '」？删除后无法恢复。')) return;
+  try{
+    const r = await apiJSON("/conversations/" + encodeURIComponent(id), {method: "DELETE"});
+    if (r.status === 401){ handleSessionExpired(); return; }
+    if (!r.ok && r.status !== 404){
+      showToast((r.data && r.data.error) || "删除失败", true);
+      return;
+    }
+  }catch(e){
+    showToast("删除失败，请检查网络", true);
+    return;
+  }
+  conversations = conversations.filter(function(x){ return x.id !== id; });
+  delete convFirstUser[id];
+  if (activeConvId === id){
+    titlePollToken++;
+    activeConvId = null;
+    messages.length = 0;
+    if (conversations.length){
+      renderConvList();
+      const ok = await openConversation(conversations[0].id, {silent: true});
+      if (!ok) clearLog(loggedInEmptyHint());
+    } else {
+      const conv = await createConversation({silent: true});
+      if (!isLoggedIn()) return;
+      if (conv){
+        activeConvId = conv.id;
+        conversations = [conv].concat(conversations);
+      }
+      clearLog(loggedInEmptyHint());
+      renderConvList();
+    }
+  } else {
+    renderConvList();
+  }
+  showToast("已删除对话");
+}
+async function renameConversation(id){
+  const c = conversations.find(function(x){ return x.id === id; });
+  if (!c) return;
+  const cur = c.title || "";
+  let v;
+  try { v = prompt("重命名对话（最多 40 字）", cur); } catch (e) { return; }
+  if (v === null) return;
+  const title = v.trim().replace(/\s+/g, " ").slice(0, 40);
+  if (!title){ showToast("标题不能为空", true); return; }
+  try{
+    const r = await apiJSON("/conversations/" + encodeURIComponent(id), {method: "PATCH", body: {title: title}});
+    if (r.status === 401){ handleSessionExpired(); return; }
+    if (!r.ok){
+      showToast((r.data && r.data.error) || "重命名失败", true);
+      return;
+    }
+    updateConvLocal(id, (r.data && r.data.conversation) || {title: title});
+    renderConvList();
+    showToast("已重命名");
+  }catch(e){
+    showToast("重命名失败，请检查网络", true);
+  }
+}
+async function newConversation(opts){
+  opts = opts || {};
+  if (!isLoggedIn()) return;
+  if (busy && !opts.force){ showToast("正在生成回复，请先停止或等待完成"); return; }
+  closeDrawer();
+  closeIoMenu();
+  const cur = conversations.find(function(c){ return c.id === activeConvId; });
+  if (cur && (cur.message_count || 0) === 0){
+    // 当前已经是空对话：不重复创建空记录，只清空视图
+    messages.length = 0;
+    clearLog(loggedInEmptyHint());
+    renderConvList();
+    return;
+  }
+  $("tip").textContent = "创建对话…";
+  const conv = await createConversation();
+  $("tip").textContent = idleTip();
+  if (!conv) return;
+  activeConvId = conv.id;
+  messages.length = 0;
+  conversations = [conv].concat(conversations.filter(function(c){ return c.id !== conv.id; }));
+  clearLog(loggedInEmptyHint());
+  renderConvList();
+}
+
+/* ---- 标题轮询：模型标题在 done 之后异步生成，轮询列表直到出现（≈0.8s × ≤8） ---- */
+function startTitlePoll(convId){
+  if (!convId || !isLoggedIn()) return;
+  const my = ++titlePollToken;
+  let tries = 0;
+  const tick = async function(){
+    if (my !== titlePollToken || !isLoggedIn()) return;
+    tries++;
+    await refreshConversations({silent: true});
+    if (my !== titlePollToken || !isLoggedIn()) return;
+    const c = conversations.find(function(x){ return x.id === convId; });
+    if (c && c.title) return;          // 列表已经渲染出新标题
+    if (tries < 8) setTimeout(tick, 800);
+  };
+  setTimeout(tick, 800);
+}
+
+/* ---- 导出 / 导入 ---- */
+function fileNameStamp(){
+  const d = new Date();
+  const p = function(n){ return (n < 10 ? "0" : "") + n; };
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-"
+    + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+function downloadText(filename, text, mime){
+  const blob = new Blob([text], {type: mime + ";charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+}
+function localConversationMeta(){
+  const first = messages.length ? messages[0] : null;
+  const last = messages.length ? messages[messages.length - 1] : null;
+  const lastMeta = lastAssistantMeta(messages);
+  return {
+    title: null,
+    system: (lastMeta && lastMeta.system != null) ? lastMeta.system : ($("system").value.trim() || null),
+    created_at: (first && first.created_at) ? first.created_at : Date.now() / 1000,
+    updated_at: (last && last.created_at) ? last.created_at : Date.now() / 1000,
+  };
+}
+async function exportDataJson(){
+  if (busy){ showToast("正在生成回复，暂时不能导出", true); return; }
+  closeIoMenu();
+  let convMeta = null, msgs = messages;
+  if (isLoggedIn() && activeConvId){
+    $("tip").textContent = "正在整理导出数据…";
+    try{
+      const r = await apiJSON("/conversations/" + encodeURIComponent(activeConvId));
+      if (r.status === 401){ handleSessionExpired(); return; }
+      if (r.ok && r.data && Array.isArray(r.data.messages)){
+        replaceMessages(r.data.messages);          // 服务端 meta 最权威，顺手同步本地副本
+        msgs = messages;
+        convMeta = r.data.conversation || null;
+      } else if (!r.ok && r.status !== 401){
+        showToast("读取服务器对话失败，改用本地数据导出", true);
+      }
+    }catch(e){
+      showToast("读取服务器对话失败，改用本地数据导出", true);
+    }finally{
+      $("tip").textContent = idleTip();
+    }
+    if (!isLoggedIn()) return;
+  }
+  if (!convMeta) convMeta = localConversationMeta();
+  const data = buildExportData(convMeta, msgs, {
+    model: modelInfo.modelFull || modelInfo.model || "",
+    params: currentParams(),
+    system: ($("system").value.trim() || null),
+  });
+  downloadText("retnet-chat-" + fileNameStamp() + ".json", JSON.stringify(data, null, 2), "application/json");
+  showToast("已导出数据版 JSON");
+}
+function exportPlainText(){
+  if (busy){ showToast("正在生成回复，暂时不能导出", true); return; }
+  closeIoMenu();
+  if (!messages.length){ showToast("当前没有可导出的对话内容", true); return; }
+  downloadText("retnet-chat-" + fileNameStamp() + ".txt", buildPlainText(messages), "text/plain");
+  showToast("已导出纯文本 TXT");
+}
+function applyImportedSettings(data){
+  const conv = (data && data.conversation) || {};
+  const params = (data && data.params) || {};
+  const sys = (conv.system != null) ? String(conv.system) : "";
+  $("system").value = sys;
+  try { localStorage.setItem("retnet_system", sys); } catch (e) {}
+  [["context","context"],["temperature","temperature"],["top_p","top_p"],["top_k","top_k"],
+   ["max_new_tokens","max_new_tokens"],["repetition_penalty","repetition_penalty"]].forEach(function(pair){
+    const el = $(pair[1]), v = params[pair[0]];
+    if (!el || v == null || !isFinite(Number(v))) return;
+    let num = Number(v);
+    if (el.min !== "") num = Math.max(Number(el.min), num);
+    if (el.max !== "") num = Math.min(Number(el.max), num);
+    el.value = String(num);
+    if (!el.value){                      // context 是 select：值不在选项里时回退到 2048
+      if (pair[0] === "context") el.value = "2048";
+    }
+  });
+  markPreset();
+  renderHyper();
+}
+function validateImport(data){
+  if (!data || typeof data !== "object" || Array.isArray(data)) return "文件内容不是 JSON 对象";
+  if (data.format !== "retnet-play-conversation") return "不是 RetNet 对话数据版（纯文本文件不支持导入）";
+  if (Number(data.version) !== 1) return "不支持的数据版本：" + (data.version == null ? "缺失" : data.version);
+  if (!Array.isArray(data.messages)) return "数据版缺少 messages 列表";
+  if (!data.messages.length) return "数据版里没有消息";
+  if (data.messages.length > 1000) return "消息太多（最多 1000 条）";
+  for (let i = 0; i < data.messages.length; i++){
+    const m = data.messages[i];
+    if (!m || (m.role !== "user" && m.role !== "assistant")) return "第 " + (i + 1) + " 条消息的 role 非法";
+    if (typeof m.content !== "string") return "第 " + (i + 1) + " 条消息的 content 非法";
+    if (m.content.length > 8000) return "第 " + (i + 1) + " 条消息太长（>8000 字）";
+    if (m.reply_ids != null && (!Array.isArray(m.reply_ids) ||
+        m.reply_ids.some(function(x){ return typeof x !== "number" || !isFinite(x); }))){
+      return "第 " + (i + 1) + " 条消息的 reply_ids 非法";
+    }
+    if (m.meta != null && (typeof m.meta !== "object" || Array.isArray(m.meta))){
+      return "第 " + (i + 1) + " 条消息的 meta 非法";
+    }
+  }
+  return "";
+}
+async function importDataFile(file){
+  if (busy){ showToast("正在生成回复，暂时不能导入", true); return; }
+  if (!file) return;
+  closeIoMenu();
+  let text;
+  try { text = await file.text(); } catch (e) { showToast("读取文件失败", true); return; }
+  let data;
+  try { data = JSON.parse(text); }
+  catch (e) { showToast("导入失败：不是合法的 JSON 文件（纯文本 .txt 不能导入）", true); return; }
+  const err = validateImport(data);
+  if (err){ showToast("导入失败：" + err, true); return; }
+  const clean = data.messages.map(normalizeMsg).filter(Boolean);
+  if (!clean.length){ showToast("导入失败：没有可导入的消息", true); return; }
+  if (isLoggedIn()){
+    try{
+      const r = await apiJSON("/conversations/import", {method: "POST", body: data});
+      if (r.status === 401){ handleSessionExpired(); return; }
+      if (!r.ok){
+        showToast("导入失败：" + ((r.data && r.data.error) || ("HTTP " + r.status)), true);
+        return;
+      }
+      const conv = (r.data && r.data.conversation) || null;
+      applyImportedSettings(data);
+      await refreshConversations({silent: true});
+      if (conv && conv.id){
+        conversations = [conv].concat(conversations.filter(function(c){ return c.id !== conv.id; }));
+        renderConvList();
+        await openConversation(conv.id, {silent: true, force: true});
+      }
+      showToast("已导入并保存为新对话");
+    }catch(e){
+      showToast("导入失败：网络错误", true);
+    }
+    return;
+  }
+  /* 匿名：恢复为临时对话（仅当前页面，服务端不保存） */
+  applyImportedSettings(data);
+  titlePollToken++;
+  activeConvId = null;
+  replaceMessages(clean);
+  renderMessages();
+  log.appendChild(makeHint("这是从<b>数据版恢复的临时对话</b>，只存在当前页面（刷新就没了）。"
+    + "登录后在「数据」菜单里重新导入，才会保存到服务器。"));
+  log.scrollTop = log.scrollHeight;
+  renderTip();
+  showToast("已作为临时对话导入（未保存）");
+}
+
+/* ---- 数据菜单 ---- */
+function openIoMenu(){
+  $("ioMenu").classList.add("on");
+  $("btnIO").setAttribute("aria-expanded", "true");
+}
+function closeIoMenu(){
+  $("ioMenu").classList.remove("on");
+  $("btnIO").setAttribute("aria-expanded", "false");
+}
+function closeDrawer(){ document.body.classList.remove("drawer-open"); }
+
+/* ---- v3 事件绑定 ---- */
+$("btnLogin").onclick = () => openAuthDlg("login");
+$("btnLogout").onclick = () => { doLogout(); };
+$("btnAuthClose").onclick = closeAuthDlg;
+$("tabLogin").onclick = () => { authTab = "login"; renderAuthTabs(); };
+$("tabRegister").onclick = () => { authTab = "register"; renderAuthTabs(); };
+$("authForm").addEventListener("submit", (e) => { e.preventDefault(); submitAuth(); });
+$("authDlg").addEventListener("click", (e) => {
+  if (e.target === $("authDlg")) closeAuthDlg();
+});
+$("btnDrawer").onclick = () => {
+  if (document.body.classList.contains("drawer-open")) closeDrawer();
+  else if (isLoggedIn()) document.body.classList.add("drawer-open");
+};
+$("btnDrawerClose").onclick = closeDrawer;
+$("drawerOverlay").onclick = closeDrawer;
+$("btnNewConv").onclick = () => { newConversation(); };
+$("convList").addEventListener("click", (e) => {
+  const row = e.target.closest ? e.target.closest(".conv-item") : null;
+  if (!row) return;
+  if (e.detail > 1) return;                       // 双击的第二下不再重复打开
+  const del = e.target.closest(".conv-del");
+  if (del){ e.stopPropagation(); deleteConversation(row.dataset.id); return; }
+  openConversation(row.dataset.id);
+});
+$("convList").addEventListener("dblclick", (e) => {
+  const t = e.target.closest ? e.target.closest(".conv-title") : null;
+  if (!t) return;
+  const row = t.closest(".conv-item");
+  if (row) renameConversation(row.dataset.id);
+});
+$("btnIO").onclick = (e) => {
+  e.stopPropagation();
+  if ($("ioMenu").classList.contains("on")) closeIoMenu(); else openIoMenu();
+};
+$("btnExportJson").onclick = () => { exportDataJson(); };
+$("btnExportTxt").onclick = () => { exportPlainText(); };
+$("btnImport").onclick = () => {
+  if (busy){ showToast("正在生成回复，暂时不能导入", true); return; }
+  closeIoMenu();
+  $("importFile").value = "";
+  $("importFile").click();
+};
+$("importFile").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  importDataFile(f);
+});
+document.addEventListener("click", (e) => {
+  const wrap = $("ioWrap");
+  if (wrap && !wrap.contains(e.target)) closeIoMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" || e.key === "Esc"){
+    if ($("authDlg").classList.contains("on")){ e.preventDefault(); closeAuthDlg(); }
+    else if ($("ioMenu").classList.contains("on")){ e.preventDefault(); closeIoMenu(); }
+    else if (document.body.classList.contains("drawer-open")){ e.preventDefault(); closeDrawer(); }
+  }
+});
+window.addEventListener("resize", () => { if (window.innerWidth >= 900) closeDrawer(); });
+/* 相对时间每分钟重算（只改文本节点，不重排列表，避免打断双击/悬停） */
+setInterval(() => {
+  document.querySelectorAll("#convList .conv-time").forEach((el) => {
+    const ts = Number(el.dataset.ts || 0);
+    if (ts) el.textContent = relTime(ts);
+  });
+}, 60000);
+
+/* ---- v3 启动：先按「未登录」画好界面，再用 GET api/auth/me 决定真实状态 ---- */
+async function initSession(){
+  try{
+    const r = await apiJSON("/auth/me");
+    if (r.ok && r.data && r.data.accounts === true){
+      session.accounts = true;
+      if (r.data.user) await enterLoggedIn(r.data.user);
+      else { renderAuthBox(); renderConvList(); }
+    } else if ((r.ok && r.data && r.data.accounts === false) || r.status === 404 || r.status === 405){
+      session = {accounts: false, user: null};      // 旧版后端：没有账号功能，保持匿名
+      renderAuthBox();
+      renderConvList();
+    } else {
+      renderAuthBox();                             // 服务暂时异常：保留登录入口，匿名可用
+      renderConvList();
+    }
+  }catch(e){
+    session = {accounts: null, user: null};
+    renderAuthBox();
+    renderConvList();
+  }
+}
+renderAuthBox();
+renderConvList();
+initSession();
 </script>
 </body>
 </html>
+

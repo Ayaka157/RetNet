@@ -152,6 +152,9 @@ def load_model(model_dir: Path, device: str, dtype: str):
         model = model.to(torch.bfloat16)
     elif dtype == "fp32":
         model = model.to(torch.float32)
+    if getattr(model.config, "gla_rank", 0):
+        from retnet_hf.gla_train_patch import pin_gates_fp32
+        pin_gates_fp32(model)
     model = model.to(device).eval()
     return model
 

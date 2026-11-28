@@ -51,7 +51,6 @@ def attach_gates(model, rank=8, groups=1, layers="all"):
         gate = HeadGate(msr.d_model, msr.num_heads, rank=rank, groups=groups,
                         gamma=msr.gamma.detach())
         msr.gate = gate                      # P8.1 sets a `gate` placeholder attribute
-        msr.forward = make_gla_forward(msr, gate)
     model.config.gla_rank = int(rank)
     model.config.gla_groups = int(groups)
     model.config.gla_layers = list(idx)

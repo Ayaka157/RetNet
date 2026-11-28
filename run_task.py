@@ -130,9 +130,20 @@ def build_cmd(cfg):
             "--weight_decay", str(cfg.get("weight_decay", 0.1)),
             "--max_grad_norm", str(cfg.get("max_grad_norm", 1.0)),
             "--dataloader_workers", str(cfg.get("dataloader_workers", 0)),
+            "--save_steps", str(cfg.get("save_steps", 1000)),
+            "--eval_steps", str(cfg.get("eval_steps", 1000)),
         ]
+        if cfg.get("objective_loss_weights") is not None:
+            cmd += ["--objective_loss_weights", json.dumps(cfg["objective_loss_weights"],
+                                                            separators=(",", ":"))]
+        if cfg.get("gla_core_dtype") is not None:
+            cmd += ["--gla_core_dtype", str(cfg["gla_core_dtype"])]
+        if cfg.get("objective_balanced_batch"):
+            cmd.append("--objective_balanced_batch")
+        if cfg.get("freeze_gamma"):
+            cmd.append("--freeze_gamma")
         return cmd
-    return [
+    cmd = [
         sys.executable, cfg.get("train_script", "retnet_hf/train.py"),
         "--model_dir", str(cfg["model_dir"]),
         "--data_dir", str(cfg["data_dir"]),
@@ -166,6 +177,16 @@ def build_cmd(cfg):
         # 「JSON 里写了 dataloader_workers 就真的生效」。默认 0 = 行为与改动前一致。
         "--dataloader_workers", str(cfg.get("dataloader_workers", 0)),
     ]
+    if cfg.get("objective_loss_weights") is not None:
+        cmd += ["--objective_loss_weights", json.dumps(cfg["objective_loss_weights"],
+                                                        separators=(",", ":"))]
+    if cfg.get("gla_core_dtype") is not None:
+        cmd += ["--gla_core_dtype", str(cfg["gla_core_dtype"])]
+    if cfg.get("objective_balanced_batch"):
+        cmd.append("--objective_balanced_batch")
+    if cfg.get("freeze_gamma"):
+        cmd.append("--freeze_gamma")
+    return cmd
     # flags appended conditionally below
 
 
@@ -260,6 +281,11 @@ def main():
 
     # 优化开关的状态放在 --dry 之前，dry-run 也要能看见
     env = dict(os.environ)
+    if cfg.get("objective_loss_weights") is not None:
+        # The opt-in objective path uses the validated chunked CE and is never
+        # allowed to inherit the known-unsafe fused-CE switches.
+        env.pop("RETNET_FUSED_CE", None)
+        env.pop("RETNET_ALLOW_FUSED_CE", None)
     if cfg.get("fast_chunkwise"):
         # 批量 chunkwise：数学等价、内核发射次数降一个数量级。
         # 由 modeling_retnet 在 import 时读取，所以必须设在子进程环境里。
@@ -267,6 +293,13 @@ def main():
         print("[opt] RETNET_FAST_CHUNKWISE=1（批量 chunkwise）")
     else:
         print("[opt] fast_chunkwise=false（用参考的逐 chunk 循环）")
+    if cfg.get("emulate_precision_casts"):
+        env["TORCHINDUCTOR_EMULATE_PRECISION_CASTS"] = "1"
+        print("[opt] TORCHINDUCTOR_EMULATE_PRECISION_CASTS=1（P0 条件数值路径）")
+    for key, env_key in (("core_lr", "GLA_CORE_LR"), ("gate_lr", "GLA_GATE_LR")):
+        if cfg.get(key) is not None:
+            env[env_key] = str(cfg[key])
+            print(f"[opt] {env_key}={env[env_key]}")
     if cfg.get("compile"):
         try:
             import triton  # noqa: F401

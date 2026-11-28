@@ -1,0 +1,33 @@
+{
+ "name": "post_retrieval_gammafreeze",
+ "model_dir": "checkpoints/posttrain/base_C1",
+ "output_dir": "checkpoints/posttrain/retrieval_gammafreeze",
+ "plan": "tasks/plan_retrieval.json",
+ "nproc": 2,
+ "master_port": 29535,
+ "precision": "bf16",
+ "mode": "chunkwise",
+ "chunk_size": 128,
+ "batch_size": 2,
+ "grad_accum": 1,
+ "dataloader_workers": 0,
+ "optim": "adamw_bnb_8bit",
+ "grad_checkpoint": false,
+ "compile": true,
+ "compile_mode": "max-autotune-no-cudagraphs",
+ "fast_chunkwise": true,
+ "no_decay_1d": true,
+ "freeze_gamma": true,
+ "eval_batch_mult": 1,
+ "save_total_limit": 3,
+ "save_steps": 8000,
+ "eval_steps": 8000,
+ "seed": 20261111,
+ "resume": false,
+ "auto_restart_max": 0,
+ "restart_wait_min": 3,
+ "_comment": [
+  "Plain-LM long-doc training shortened every calibrated gamma (v21.2). Gamma is frozen here;",
+  "20k needle + 5k long-doc replay; gate is null-arm delta / item_acc / retained w(16k), not LM loss."
+ ]
+}

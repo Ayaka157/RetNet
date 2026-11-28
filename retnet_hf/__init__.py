@@ -19,6 +19,7 @@ _LAZY = {
     "RetNetForCausalLM": ("retnet_hf.modeling_retnet", "RetNetForCausalLM"),
     "PackedChatDataset": ("retnet_hf.data", "PackedChatDataset"),
     "ChatDataCollator": ("retnet_hf.data", "ChatDataCollator"),
+    "ObjectiveBalancedBatchSampler": ("retnet_hf.data", "ObjectiveBalancedBatchSampler"),
     "StagePackedDataset": ("retnet_hf.data", "StagePackedDataset"),
 }
 

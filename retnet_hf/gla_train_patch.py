@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
 import torch  # noqa: E402
+from transformers import TrainerCallback  # noqa: E402
 
 def _is_gate_name(n: str) -> bool:
     """Works for both `blocks.i.msr.gate.w1` and a bare `gate.w1` (unit-test models)."""
@@ -148,7 +149,7 @@ def freeze_core(optimizer, gate_ids, frozen: bool) -> None:
                 g["lr_abs"] = g.pop("_lr_abs_saved")
 
 
-class FreezeCoreUntil:
+class FreezeCoreUntil(TrainerCallback):
     """Optional single-run callback. Bind the trainer: 4.57's on_step_begin has no kwargs."""
 
     def __init__(self, step: int, gate_ids, trainer=None):
@@ -287,7 +288,7 @@ def gates_of(model):
     return [m for m in model.modules() if isinstance(m, classes)]
 
 
-class GateStatCheck:
+class GateStatCheck(TrainerCallback):
     """GC1 callback: at steps 152/305 (10/20 M) log |median Δb| and max bias-level decay, hard-fail
     outside the GC1 bounds (`|median Δb| <= 0.05`, decay bound **relative to init**:
     `dec_max <= max(0.999, init_dec_max + 0.002)`). The relative bound exists because the repaired

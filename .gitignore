@@ -108,3 +108,33 @@ desktop.ini
 /archive/20261028_recover/A/
 /archive/20261028_recover/B/
 /archive/20261028_reorg/research/
+
+# ============================================================
+# 2026-11-10 remote AutoDL instance backup (release rescue).
+# Weights/logs stay on disk only; README + manifest + hashes are tracked.
+# ============================================================
+/archive/20261110_remote_backup/*
+!/archive/20261110_remote_backup/README.md
+!/archive/20261110_remote_backup/_remote_manifest.tsv
+!/archive/20261110_remote_backup/manifest.sha256
+
+# 2026-11-11: failed legacy checkpoints moved to trash (large, local only)
+/archive/20261111_trash/
+
+
+# downloaded final exports & local HF staging
+/downloads/
+/publish/
+/.superpowers/
+/Temp_Conversations/
+retnet-chat-*.json
+
+# LaTeX build artifacts & preview check renders
+docs/latex/**/*.aux
+docs/latex/**/*.log
+docs/latex/**/*.toc
+docs/latex/**/*.out
+docs/latex/**/check*.png
+docs/latex/**/page*.png
+
+

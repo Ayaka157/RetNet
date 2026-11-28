@@ -1,11 +1,51 @@
 # RESULTS — consolidated current results
 
-All numbers below are **current, measured** results from the 2026-10-27/28 runs (and the serving session
-that followed). Legacy numbers appear only where explicitly labelled. Raw evidence: archived plan
+Current measured results include the released-model runs and the 2026-11-15
+short-foundation pilot. Legacy numbers appear only where explicitly labelled. Raw evidence: archived plan
 reports under [`archive/plans-2026-10/`](archive/plans-2026-10/), current logs under `logs/`, live
 service health at `http://127.0.0.1:8077/play/api/health`.
 
 Definitions of every criterion, tier and metric are in [`EVAL.md`](EVAL.md).
+
+## 0. RetNet-v2 (500M SWA-RetNet, from-scratch modernization), 2026-11-28
+
+From-scratch 513,081,852-parameter hybrid linear-recurrent model (`retnet_hf/modeling_retnet_v2.py`):
+19 Multi-Scale Gated Delta-Retention layers + 5 Local Sliding-Window GQA Attention layers (`[4, 9, 14, 19, 23]`, `W=512`, `kv_heads=2`), SwiGLU (`3200`), Pre-RMSNorm, tied `32,768` bilingual ZH+EN BPE vocab, strict **O(1) inference memory (zero global KV cache)**.
+
+- **Gate 0 Local Ablation (4-layer, 600 steps, `seq=128`, `W=32`):** `swa_retnet` achieved loss `0.459`, MQAR `99.7%`, Overwrite `100.0%` (vs legacy `retnet_vanilla` `1.498 / 37.4% / 49.5%` and `gla_s` `2.434 / 1.7% / 1.4%`).
+- **Gate 3A + 3B Pretraining (`2× RTX PRO 6000`, `85.7k tok/s` @ both 2k and 4k, FP32 master AdamW + BF16 autocast, `5.45B` unique clean bilingual tokens):**
+  - `milestone_wsd_stable_2k` (`step 18,000`, `4.72B` tok, peak LR `6e-4`): 2k val CE mean **`2.7649`** (`en_edu 2.986 / zh_edu 2.984 / zh_hq 3.014 / math 2.075`), `alpha_max=0.999946`.
+  - `milestone_base_4k` (`step 20,800`, `5.45B` tok, 4k WSD cosine decay `6e-4 → 6e-5`): 4k val CE mean **`2.6035`** (`en_edu 2.844 / zh_edu 2.830 / zh_hq 2.801 / math 1.939`), `-0.1614 nat` annealing drop.
+- **Gate 4 Two-Stage Bilingual 2k–4k SFT (`milestone_sft_4k/stage2_final`):**
+  - Held-out SFT val: `dialogue 2.6158 → 1.9534`, entity-disjoint `memory 2.0324 → 0.0043`, continuous `lm` drift `+0.013–0.018 nat` at 4k (zero catastrophic forgetting).
+  - **4k Beyond-SWA Two-Arm Context Gain (`eval_context_sft_stage2_4k.json`, `512` vs `4096` on final 256 tokens):**
+    - EN `en_edu`: **`Δ_marginal = +0.0501 nat`** (95% CI `[+0.0315, +0.0747]`, 2.4× legacy `v21.1`'s `+0.0211`), 8-bucket slope `-0.2638 nat`.
+    - ZH `zh_edu`: **`Δ_marginal = +0.0330 nat`** (95% CI `[+0.0166, +0.0547]`), 8-bucket slope `-0.2122 nat`.
+- **Head-to-Head Local RTX 3070 Comparison (`logs/retnet_v2/eval_full_comparison.json`):**
+
+| Model | Overall | Short Upd | 1k Beyond-SWA | 2.5k Deep-4k | EN Upd | Correction | Abstention | Everyday Chat | Loops | Decode `tok/s` (512 / 2k / 4k) | Peak VRAM (2k / 4k) |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`SWA-RetNet-v2 (stage2_final)`** | **`14/14`** | `2/2` | **`2/2`** | **`2/2`** | **`2/2`** | **`1/1`** | **`1/1`** | `4/4` | **`0/14`** | `14.4 / 15.0 / 14.6` | `1.54 / 2.07 GB` |
+| `SWA-RetNet-v2 (stage1_best)` | `11/14` | `2/2` | `1/2` | `2/2` | `0/2` | `1/1` | `1/1` | `4/4` | `0/14` | `15.1 / 14.6 / 14.0` | `1.54 / 2.07 GB` |
+| `v21.3-chat` (legacy) | `4/14` | `0/2` | `0/2` | `0/2` | `0/2` | `0/1` | `0/1` | `4/4` | `1/14` | `25.3 / 21.6 / —` | `2.43 GB / —` |
+
+- **Gate 4B Tier C+ SFT v3 — 「汐 / Tide」 (`milestone_sft_v3_tide`, 2026-11-29, trained fresh from `milestone_base_4k` for `5,600` steps / `4.60h` on 2×RTX PRO 6000):**
+  - Corpus: `132,919` clean bilingual train rows (`97.10M` supervised tokens across `zh_chat 50,854 / en_chat 32,715 / tide 25,669 / memory 11,681 / lm 12,000`), including `16,370` balanced open-domain bilingual CoT rows (`8:<|think|>` / `9:<|/think|>` `100%` closed), `100%` masked non-repeating fillers (`code=2`, `30.80M` tokens) eliminating SFT v2 short-turn repetition, Tide persona + self-aware playful riffing, and 5-mode thinking (`off / auto / low / medium / high`).
+  - Held-out SFT v3 val (`step 0 → 5,600`): `weighted 2.6619 → 1.6366`, **`dialogue 2.3847 → 1.7677`** (`-0.186 nat` below SFT v2), `tide 2.6582 → 1.7376`, `memory 3.5924 → 0.0168`, `lm 2.6101 → 2.6420` (`+0.032 nat` drift).
+  - **4k Beyond-SWA Two-Arm Context Gain (`eval_context_sft_v3_tide_4k.json`):** EN **`Δ_marginal = +0.0565 nat`** (CI `[+0.0236, +0.1025]`), ZH **`Δ_marginal = +0.0254 nat`** (CI `[+0.0112, +0.0445]`).
+  - **Local Behavioral Verification (`logs/retnet_v2/eval_tide_v3_behavioral.json`):** 6/6 short-turn predicate-switch anti-echo (`美国首都 → 美国大洲 → 中国首都 → 中国大洲 → 2*3 → 1+3` zero repetition), accurate Newton gravity/physics, self-aware playful riffing (`【汐式野生脑洞版】`), and 5-mode thinking with premature-EOS auto-close guardrail (`17–20 tok/s` on RTX 3070).
+- **Preserved Milestones (SHA256-verified on `D:\RetNet-backups\retnet_v2\`, `RESUME_MANIFEST.json`):** `milestone_wsd_stable_2k` (FP32 AdamW/RNG), `milestone_base_4k` (FP32 AdamW/RNG), `milestone_sft_4k/{stage1_best,stage2_final}`, and **`milestone_sft_v3_tide`** (`step 5,600`).
+- **Local Serving (`serve/`):** Upgraded `127.0.0.1:8077/play/` to serve **「汐 / Tide (SWA-RetNet 0.5B · 4k)」** by default with live 5-mode thinking controls (`off / auto / low / medium / high`, thinking caps up to `1024` tok, `max_new_tokens` up to `2048`), dual-model switcher (`v21.3-chat` preserved for comparison), and 64-turn token-budget history delivery.
+
+## Short-foundation pilot, 2026-11-15
+
+The pilot failed continuation gates; no 8k/16k training or release followed.
+FP32 core storage with BF16 compute improved distinct procedural skills from
+5/38 to 24/38, but repair/role continuation remained at zero and full five-file
+criterion regressed from 2.559538 to 2.700962 (+0.141423, limit +0.05).
+These authored diagnostics are not population estimates. See the
+[complete pilot report](research/LONG-DIALOGUE-PILOT-2026-11-15.md) for raw/deduplicated
+rates, natural retention, limitations, missed checks and recovery state.
 
 ## 1. Repair round — v21.1 / v21.1-chat
 
@@ -146,3 +186,57 @@ no-GPU instance ¥0.10/h.
   `logs/needle/`, `logs/repair_v21/` (summaries), `logs/serve*`, `logs/play_state.json`.
 - Pulled artefact bundle and model copies: [`../archive/20261028_longctx_pull/`](../archive/20261028_longctx_pull/).
 - Old-machine provenance for the data packs: [`../archive/20261028_recover/MANIFEST.md`](../archive/20261028_recover/MANIFEST.md).
+
+
+## 6. Post-training round — 2026-11-12 (current)
+
+**Chat: PASS and released as a labelled demo variant.**
+
+Starting from the latest post-fixed v21.1-chat, the run did 8,000 concise/IF SFT steps (117,712
+prompt-aligned rows), then a 2,000-step low-LR replay repair on a 20 % general-pretrain mix. The first
+8k model passed behaviour but failed the criterion gate (2.6978, +0.108 vs seed); the replay repair
+restored it without losing stopping behaviour.
+
+| Metric (concise, n=18) | v21.1-chat seed | v21.3-chat |
+| --- | ---: | ---: |
+| cap-hit | 33.3 % | **0 %** |
+| unclosed think | 5.6 % | **0 %** |
+| median reply | 107 tok | **63 tok** |
+| held-out criterion (5 files) | 2.5898 | **2.5914** (+0.0016) |
+| 10-item IF diagnostic | 2/10 | **4/10** |
+
+**Gate: PASS** (cap ≤10 %, unclosed ≤2 %, median 20–150, criterion Δ ≤+0.02 vs seed).
+Weights: `checkpoints/posttrain/chat_main_v211_replay`; SHA256
+`40a919bca43dfad776203af463598c79cd0f340b40c39a592995e518250fc54e`.
+HF: [`Ayaka157/RetNet-0.5B-v21.3-chat`](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.3-chat),
+commit `1cdd244`. The local demo at `http://127.0.0.1:8077/play/` serves it. This is a short, stopping
+assistant under the concise preset, not a knowledge/code model.
+
+**Caveat (manual screenshot test, 2026-11-12):** the gate measures stopping/length, not semantic
+relevance. The same model still self-identifies as DeepSeek, can return an empty reply to “中午好”, and
+answers “?” with punctuation. Do not call it human-like; the 18-prompt gate is insufficient for chat
+quality. The screenshot showing the old `retnet_500m_v21_export` was a stale service launch, not this
+checkpoint.
+
+**Retrieval: FAIL, not released.**
+
+Base_C1 with frozen γ; 2,000 replay steps + 14,000 answer-only needle steps at 16k. The answer-only
+supervision produced a pathological overfit: needle/item accuracy 1.0, null-arm Δ ≈ +0.88, but the
+2k criterion collapsed to **4.56 at 8k** and **6.65 at 16k**, and the two-arm marginal was negative
+(−0.150 / −0.106). Gate failure is unambiguous. This is a clean negative for answer-only LM training
+at this data/token budget: it learns the label format while destroying general language modelling. No
+retrieval checkpoint was released; `longctx_16k` remains the prior long-context reference.
+
+**Budget.** Remote compute ran roughly 6 h on 2×PRO 6000 at ¥13.97/h (≈¥84), inside the ¥163 cap. The
+local RTX 3070 served final chat validation/demo; no paid run is left active.
+
+**Deferred.** Code/math probe and wider IF evaluation were not run; chat/16k were the priority and the
+retrieval result consumed the remaining time.
+## 7. 8k GLA-S experiment (2026-11-13)
+
+- 12k steps @8k + 1k 2k repair on GLA-S; cost ≈3.87 GPU-h / ≈¥64.7 of ¥88.12.
+- 2k criterion **2.5597** vs seed 2.5914 (Δ **−0.0317**, pass).
+- 8k long-tail **2.9648** vs seed 3.2432 (Δ **−0.2784**, pass).
+- 8k two-arm **+0.0451** vs seed +0.0491 (gain **−0.0041**, point estimate; required +0.02; registered CI not emitted).
+- Chat gate PASS; needle diagnostic 0.1206; γ equality PASS.
+- **Not released.** The checkpoint is a long-document experiment, not an effective-8k release; v21.3-chat remains served. Full report: [research/8K-RESULT.md](research/8K-RESULT.md).

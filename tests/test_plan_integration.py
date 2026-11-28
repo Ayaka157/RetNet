@@ -175,7 +175,15 @@ def test_plan_set_lr_honors_lr_abs():
     old_env = {k: os.environ.get(k) for k in ("GLA_CORE_LR", "GLA_GATE_LR")}
     os.environ["GLA_CORE_LR"], os.environ["GLA_GATE_LR"] = "0", "2e-4"
     try:
-        chk = PreSpendLRCheck(plan.lr_at).bind(trainer)
+        # The pre-spend guard consumes real GLA-role groups; the synthetic
+        # three-group optimizer above separately tests generic LR scheduling.
+        from retnet_hf.gla_train_patch import build_param_groups
+        gla_model = tiny_model(gla_rank=8, gla_groups=1, gla_layers="all")
+        gla_optimizer = torch.optim.SGD(
+            build_param_groups(gla_model, weight_decay=0.1, core_lr=0.0, gate_lr=2e-4),
+            lr=0.0)
+        gla_trainer = SimpleNamespace(optimizer=gla_optimizer)
+        chk = PreSpendLRCheck(plan.lr_at).bind(gla_trainer)
         for st in (1, 3, 764):
             chk.on_step_begin(None, SimpleNamespace(global_step=st), None)  # no kwargs
         # a wrong gate env must hard-fail at step 1

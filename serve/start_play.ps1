@@ -1,4 +1,4 @@
-<#
+﻿<#
 RetNet 试玩服务 · 一键启停（后端 + Cloudflare 连接器 + 可选临时隧道 + 看护进程）
 
   .\serve\start_play.ps1                  # 启动（后台常驻），写状态文件，派生看护进程，打印地址后退出
@@ -11,8 +11,11 @@ RetNet 试玩服务 · 一键启停（后端 + Cloudflare 连接器 + 可选临�
   .\serve\start_play.ps1 -NoTunnel        # 只起后端
   .\serve\start_play.ps1 -Token "口令"     # 开分享口令
 
-可选：-Port 8077  -Model checkpoints/retnet_500m_v21_export  -Dtype bf16  -RootPath /play  -Workers 1
-      -TunnelTokenFile <路径>  -PublicHost <域名>
+可选：-Port 8077  -Model checkpoints/posttrain/chat_main_v211_replay  -Dtype bf16  -RootPath /play  -Workers 1
+      -TunnelTokenFile <路径>  -PublicHost <域名>  -AccountsDb <sqlite 路径>
+
+账号/聊天记录：v3 起服务自带注册登录 + 对话记录 + 模型生成标题，数据在 SQLite 里
+（默认 logs\play_accounts.db，可用 -AccountsDb 改）。删掉该文件=清空所有账号与记录。
 
 cloudflared 走 PATH 查找（`Get-Command`），拿不到就退到当前目录里的同名文件。
 `-PublicHost` 只用于打印对外地址，留空则不打印（隧道本身照常工作，路由在 Cloudflare 后台配）。
@@ -34,13 +37,17 @@ cloudflared 走 PATH 查找（`Get-Command`），拿不到就退到当前目录�
 #>
 param(
   [int]$Port = 8077,
-  [string]$Model = "checkpoints/retnet_500m_v21_export",
+  [string]$Model = "checkpoints/posttrain/chat_main_v211_replay",
+  [string]$V2Model = "D:\RetNet-backups\retnet_v2\milestone_sft_v3_tide",
+  [string]$V2Tokenizer = "D:\RetNet-backups\retnet_v2\tokenizer_32k.json",
+  [string]$DefaultModel = "",
   [string]$Dtype = "bf16",
   [string]$RootPath = "/play",
   [string]$Token = "",
   [int]$Workers = 1,
   [string]$TunnelTokenFile = "C:\Tools\secrets\cf-tunnel-token.txt",
   [string]$PublicHost = "",
+  [string]$AccountsDb = "",
   [switch]$Stop,
   [switch]$Status,
   [switch]$Clean,
@@ -164,6 +171,9 @@ function Write-Summary([string]$title) {
     Write-Host ("  已服务 {0} 次 · 拒绝 {1} · 取消 {2} · 最近 {3} tok/s · 运行 {4}s" -f `
       $h.served, $h.rejected, $h.cancelled, $h.last_tok_per_s, $h.uptime_s)
     Write-Host ("  模型 {0}（{1:N1}M，{2}/{3}）" -f $h.model, ($h.params/1e6), $h.device, $h.dtype)
+    if ($h.accounts) {
+      Write-Host ("  账号库已启用 · 已生成标题 {0} 条（数据默认 logs\play_accounts.db）" -f $h.titles_generated)
+    }
   } else {
     Write-Host "  （后端当前无响应，拿不到统计）"
   }
@@ -234,7 +244,12 @@ if (Get-PortPids $Port) { Write-Host ("  端口 {0} 仍被占用，再等 2 秒"
 
 $srvArgs = @($srvPath, "--model_dir", $Model, "--port", "$Port",
              "--dtype", $Dtype, "--root_path", $RootPath, "--workers", "$Workers")
+if ($V2Model -and (Test-Path $V2Model) -and $V2Tokenizer -and (Test-Path $V2Tokenizer)) {
+  $srvArgs += @("--v2_model_dir", $V2Model, "--v2_tokenizer", $V2Tokenizer)
+  if ($DefaultModel) { $srvArgs += @("--default_model", $DefaultModel) }
+}
 if ($Token) { $srvArgs += @("--token", $Token) }
+if ($AccountsDb) { $srvArgs += @("--accounts_db", $AccountsDb) }
 
 if ($Foreground) {
   Write-Host "前台运行后端（Ctrl+C 停止；此模式不启隧道）…"

@@ -1,0 +1,72 @@
+%=======================================================================
+% RetNet-0.5B 长上下文技术报告 v3 -- 中文版
+% 在 docs/latex/zh/ 下用 XeLaTeX 编译两遍。
+%=======================================================================
+\documentclass[11pt,openany]{ctexart}
+
+\input{../preamble-common.tex}
+
+\setCJKmainfont{SimSun}[BoldFont=SimHei,ItalicFont=KaiTi]
+\setCJKsansfont{Microsoft YaHei}
+\setCJKmonofont{FangSong}
+
+\renewcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\renewcommand{\file}[1]{\texttt{\small\detokenize{#1}}}
+
+\hypersetup{
+  pdftitle  = {RetNet-0.5B 长上下文扩展技术报告 v3},
+  pdfauthor = {RetNet 项目组},
+  pdfsubject= {保留网络 / 门控线性注意力 / 长上下文 / 评测},
+  pdfkeywords={RetNet, GLA, 8k 上下文, 衰减, 检索, 评测},
+}
+
+\begin{document}
+
+\thispagestyle{empty}
+\begin{center}
+\vspace*{2.0cm}
+
+{\LARGE\bfseries RetNet-0.5B 长上下文扩展}
+
+\vspace{0.5cm}
+
+{\large\bfseries 重复失败、受控探针与当前计划边界的\par 技术报告}
+
+\vspace{0.9cm}
+
+{\small 技术报告 v3}
+
+{\normalsize RetNet 项目组}
+
+\vspace{0.2cm}
+
+{\small\itshape 2026-11-13}
+
+\vspace{1.1cm}
+
+{\small\textbf{表 1.} 报告摘要}
+
+\vspace{0.3em}
+
+\begin{minipage}{0.94\textwidth}
+\centering\small
+\begin{tabular}{@{}rl@{}}
+\toprule
+模型 & 504{,}179{,}896 参数；20 层；宽 1408；22 头；20k BPE \\
+上下文 & 2k 训练基座；8k GLA-S 实验 \\
+数据 & 274 M 长文档 token；8k 混合集 70/20/10；0.786 B 训练 token \\
+结果 & 2k $-0.0317$；长尾 $-0.2784$；两臂 $+0.0451$（seed $+0.0491$） \\
+发布 & v21.3-chat 继续服务；8k checkpoint 不发布 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\vfill
+
+{\small\itshape 本 PDF 为中文版；英文版为 EN-US PDF。}
+\end{center}
+
+\clearpage
+\input{../reports/longctx_v3/zh_body.tex}
+
+\end{document}

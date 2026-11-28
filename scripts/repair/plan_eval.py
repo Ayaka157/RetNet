@@ -70,8 +70,8 @@ def _load(model_dir: str, device: str, dtype: str = "bf16"):
             gla_rank = 0
     m = RetNetForCausalLM.from_pretrained(str(mdir), dtype=dt)
     if gla_rank > 0:
-        from scripts.repair.gla_train_patch import (assert_gates_fp32, pin_gates_fp32,
-                                                    reload_gates_fp32)
+        from retnet_hf.gla_train_patch import (assert_gates_fp32, pin_gates_fp32,
+                                              reload_gates_fp32)
         reload_gates_fp32(m, str(mdir))       # exact fp32 gate tensors, then fp32 pin + assert
         pin_gates_fp32(m)
         n_gate = assert_gates_fp32(m)
@@ -108,6 +108,13 @@ def _ce_from_logits(logits, labels):
     return ce.reshape(labels.shape)
 
 
+def standard_lm_loss(model, input_ids, labels):
+    """Measure plain token CE independently of a checkpoint's training objective."""
+    from retnet_hf.modeling_retnet import _chunked_weighted_ce
+    logits = model(input_ids=input_ids).logits
+    return _chunked_weighted_ce(logits, labels, None, 0.0)
+
+
 def eval_file(m, name, seq, batch, max_win, rows, bypos, ctxab, device):
     import numpy as np
     import torch
@@ -124,8 +131,8 @@ def eval_file(m, name, seq, batch, max_win, rows, bypos, ctxab, device):
     with torch.inference_mode():
         for i in range(0, x.shape[0], batch):
             xb, yb = x[i:i + batch], y[i:i + batch]
-            out = m(input_ids=xb, labels=yb)
-            tot_loss += float(out.loss) * yb.numel()
+            loss = standard_lm_loss(m, xb, yb)
+            tot_loss += float(loss) * yb.numel()
             tot_tok += yb.numel()
             if bypos or ctxab:
                 lg = m._forward_hidden(xb, mode="chunkwise")   # logits, same path

@@ -1,0 +1,84 @@
+%=======================================================================
+% RetNet-0.5B long-context technical report v3 -- English edition
+% Build from docs/latex/en/ with XeLaTeX twice.
+%=======================================================================
+\documentclass[11pt,openany]{article}
+
+\usepackage{fontspec}
+\setmainfont{Times New Roman}[Ligatures=TeX]
+\setsansfont{Microsoft YaHei}
+\setmonofont{Consolas}[Scale=0.86]
+
+\usepackage{xeCJK}
+\setCJKmainfont{SimSun}[BoldFont=SimHei,ItalicFont=KaiTi]
+\setCJKmonofont{FangSong}
+\xeCJKsetup{CJKmath=false}
+
+\input{../preamble-common.tex}
+
+% Robust inline code for paths with underscores and other special characters.
+\renewcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\renewcommand{\file}[1]{\texttt{\small\detokenize{#1}}}
+
+\hypersetup{
+  pdftitle  = {RetNet-0.5B Long-Context Extension: Technical Report v3},
+  pdfauthor = {RetNet Project},
+  pdfsubject= {Retentive Networks / Gated Linear Attention / Long Context / Evaluation},
+  pdfkeywords={RetNet, GLA, 8k context, retention decay, retrieval, evaluation},
+}
+
+\fancyhead[L]{\small\itshape RetNet-0.5B Long-Context Technical Report}
+\fancyhead[R]{\small\thepage}
+\fancyfoot[C]{}
+
+\begin{document}
+
+\thispagestyle{empty}
+\begin{center}
+\vspace*{2.0cm}
+
+{\LARGE\bfseries RetNet-0.5B Long-Context Extension}
+
+\vspace{0.5cm}
+
+{\large\bfseries A Technical Report on Repeated Failure, a Controlled Probe,\\
+and the Limits of the Current Program}
+
+\vspace{0.9cm}
+
+{\small Technical Report v3}
+
+{\normalsize RetNet Project}
+
+\vspace{0.2cm}
+
+{\small\itshape 2026-11-13}
+
+\vspace{1.1cm}
+
+{\small\textbf{Table 1.} Report summary}
+
+\vspace{0.3em}
+
+\begin{minipage}{0.94\textwidth}
+\centering\small
+\begin{tabular}{@{}rl@{}}
+\toprule
+Model & 504{,}179{,}896 parameters; 20 layers; width 1408; 22 heads; 20k BPE \\
+Context & 2k training base; 8k GLA-S experiment \\
+Data & 274 M long-document tokens; 8k mix 70/20/10; 0.786 B training tokens \\
+Result & 2k $-0.0317$; long-tail $-0.2784$; two-arm $+0.0451$ (seed $+0.0491$) \\
+Release & v21.3-chat remains served; 8k checkpoint not released \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\vfill
+
+{\small\itshape This is the English edition. The Chinese edition is the ZH-CN PDF.}
+\end{center}
+
+\clearpage
+\input{../reports/longctx_v3/en_body.tex}
+
+\end{document}

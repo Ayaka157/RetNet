@@ -12,26 +12,28 @@ Versions: [`VERSIONS.md`](VERSIONS.md). Operations: [`RUNBOOK.md`](RUNBOOK.md).
 
 # The Project
 
-A from-scratch RetNet language model (0.5B, 504,179,896 params), repaired, extended to 16k context, and
-served as a chat demo. Current docs and results live in `docs/`; do not use the archived 2026-10-24
-snapshots as a source of truth.
+From-scratch RetNet-family language models:
+- **Current mainline:** **SWA-RetNet-v2** (513,081,852 params, 19 Multi-Scale Gated Delta-Retention + 5 Local SWA `W=512` layers, 32k bilingual vocab, 4k context, O(1) inference memory) and its SFT v3 chat checkpoint **Tide (汐)**.
+- **Legacy baseline:** **v21** scalar RetNet (504,179,896 params, 20 layers, 20k vocab, `v21.3-chat`), retained for side-by-side comparison.
+
+Current docs and results live in `docs/`; do not use archived snapshots under `archive/` or `docs/archive/` as a source of truth.
 
 # Repository Rules
 
 - **One mainline:** the working tree at the repo root on `main` is authoritative. Archived snapshots,
   moved trees and the whole `archive/` directory are read-only evidence.
-- **One version per part.** Every functional part maps to exactly one canonical directory
+- **One version per part.** Every functional part maps to one canonical directory
   (`retnet/`, `retnet_hf/`, `run_task.py` + `tasks/`, `scripts/`, `serve/`, `bench/`, `tests/`,
   documented in `VERSIONS.md`). Superseded material moves to `archive/`; nothing canonical is renamed.
 - Do not run destructive git commands (`checkout`, `reset --hard`, `clean`, commit) or stop the play
   service on `127.0.0.1:8077` unless that is the explicit task.
-- Training env rules: `RETNET_FAST_CHUNKWISE=1` for training; **never export `RETNET_FUSED_CE`**
+- Training env rules: for legacy v21 runs, use `RETNET_FAST_CHUNKWISE=1` and **never export `RETNET_FUSED_CE`**
   (wrong backward in torch 2.8 — the code interlock additionally requires `RETNET_ALLOW_FUSED_CE=1`).
   Tests run without either flag.
 
 # Hardware setups and costs
 
-RTX Pro6000*2 - 13.97 CNY/h
+RTX Pro6000*2 - 16.72 CNY/h (2026-11 provider price)
 > access via ssh to the remote.
 
 RTX Pro6000*1 - 6.98 CNY/h

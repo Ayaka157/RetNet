@@ -1,0 +1,381 @@
+% =====================================================================
+% RetNet-0.5B long-context technical report v3 -- English body
+% Build from docs/latex/en/ with XeLaTeX twice.
+% =====================================================================
+
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+This report studies five attempts to extend the completed RetNet-0.5B chat model to an effective
+8k context: a 16k long-document continuation, a short needle-supervision pilot, a length-locked
+answer-only run, a scalar-$\gamma$ calibration control, and a 12k-step 8k run with GLA-S
+input-dependent gates. The executed 8k run is a clean split result. It improved 2k held-out
+criterion by \textbf{0.0317 nat}, improved 8k within-document long-tail loss by \textbf{0.2784
+nat}, and passed the chat stopping/length gate, but the 8k paired two-arm context gain did not
+improve: \textbf{+0.0491 to +0.0451}, a point change of \textbf{$-$0.0041}. The registered
+functional gate required a +0.02 gain and, as implemented, has no confidence interval, so the
+honest status is \emph{point estimate not passed; registered gate not evaluable}, not a proven
+zero.
+
+A new controlled four-arm probe (80 held-out 8k windows) resolves one ambiguity. The model is not
+blind to the far prefix: supplying the full 8k context improves the last-256-token CE by
+\textbf{0.0436} over supplying only the last 512 tokens (document-cluster 95\% CI
+[$-$0.0529, $-$0.0354] for B$-$A); replacing the far prefix with another document degrades CE by
+\textbf{0.0887} (CI [+0.0791, +0.0982]); shuffling the far prefix in 128-token blocks degrades
+CE by \textbf{0.0133} (CI [+0.0073, +0.0199]). The model therefore uses distant content and
+distant order for document/topic continuity, but it cannot perform exact five-digit retrieval
+beyond its local copy window, and the 8k training did not increase the two-arm context gain.
+The central problem is not "the model ignores context"; it is that the training objective and data
+do not teach content-addressed retrieval, the functional instrument is underpowered, and the
+remaining budget is insufficient for a decisive mixed LM+retrieval experiment.
+
+The report also introduces the newest released success model, \textbf{v21.3-chat}, and separates
+it from the 8k lab artifact, which is a long-document adaptation result rather than an effective
+8k release.
+
+\clearpage
+\renewcommand{\contentsname}{Contents}
+\tableofcontents
+\clearpage
+\section{Introduction}
+
+The project has a single 0.5B retentive network. After repair and chat SFT, the released model
+v21.3-chat is a short, stopping-controlled assistant with a 2k training context. The user-facing
+goal was an effective 8k context: the model should use information thousands of tokens back, not
+merely accept an 8k input. The project has now spent several GPU sessions on this goal. Every
+session produced a measurable long-tail loss improvement; none produced a reliable improvement in
+a functional context metric.
+
+This report has three purposes. First, it records the executed 8k GLA-S experiment and its exact
+numbers. Second, it explains why the earlier conclusions were partly wrong: the previous
+preliminary note described the answer-only run as format bias and the model as context-blind; both
+claims are contradicted by the repository's own controls. Third, it gives a falsifiable diagnosis
+and a costed decision. The short answer is that the current \emph{method} is exhausted, while a
+proven \emph{capability limit} is not established. The remaining budget cannot fund the decisive
+test.
+
+\section{Model, data, and evaluation}
+
+\subsection{Model and decay}
+
+The model has 504,179,896 parameters, 20 layers, width 1408, 22 heads, value width 2816, and a
+20k BPE vocabulary. Retention is implemented in chunkwise mode with chunk size 128. Within a
+128-token chunk the implementation computes a causal intra-chunk attention; across chunks it
+carries a fixed per-head state
+\[
+S_t = \gamma S_{t-1} + k_t v_t^{\top}, \qquad o_t = q_t^{\top} S_t .
+\]
+The state is content-addressed in the write ($k_t v_t^{\top}$) and read
+($q_t^{\top} S_t$) sense, but its size is fixed: 64 key dimensions by 128 value dimensions per
+head, about 3.6 million values over 440 heads, under 1\% of the parameter count. The decay is the
+only long-range scalar control. In the 8k GLA-S branch, a rank-8 head gate replaces the static
+$\gamma$ with
+\[
+g_t = \min(W_2 W_1 x_t + b, 0), \qquad S_t = e^{g_t} S_{t-1} + k_t v_t^{\top}.
+\]
+This is an input-dependent scalar per head. It changes the forgetting policy; it does not add
+content-based selection of past tokens. The branch adds 229,240 parameters (0.045\% of the model).
+
+\subsection{Data and training}
+
+The long-document pool contains 274.0 M real tokens in 13,966 documents (41,734 overlapping
+within-document rows at width 8,193; 27,765 full rows). The 8k mix has 100,000 rows: 70,000
+long-document rows sampled with replacement, 20,000 random flat pretrain windows, and 10,000 chat
+rows re-cut and padded to 8,193. The GLA run used 12,000 steps at 8,192, batch 4 per GPU on two
+RTX PRO 6000 GPUs, 65,536 tokens/step, 0.786 B tokens, frozen $\gamma$, gate LR $2\times10^{-4}$
+and core LR $5\times10^{-6}$. A 1,000-step, 2,048-token repair followed with gate
+$1\times10^{-4}$ and core $2\times10^{-6}$. The chat repair is the v21.3 recipe and is specifically
+designed to move the 2k criterion.
+
+\subsection{Instruments}
+
+The 2k criterion is a five-file held-out CE over 4,454,400 tokens. The 8k by-position metric cuts
+within-document windows and averages the last quarter of positions. The 8k two-arm metric supplies
+the last 512 tokens to arm A (scoring only the last 256 labels with 512 tokens of history) and the
+full 8k window to arm B (scoring the same 256 labels); the reported quantity is
+$\mathrm{CE}_A-\mathrm{CE}_B$. The needle probe inserts a five-digit code at depth 0.1/0.5/0.9
+and scores the five answer digits, with a null arm that removes the needle. The chat suite uses 18
+bilingual prompts and measures cap hits, unclosed thinking spans, and median reply length; it is
+not a test of identity or relevance.
+
+The repository's registered 8k gate asked for a two-arm gain of at least +0.02 \emph{and} a
+confidence interval excluding zero. The evaluator returns only a point estimate for the two-arm
+metric. The report therefore separates "point estimate not passed" from "gate formally failed".
+The distinction matters because 80 windows and a seed value of +0.0491 make a +0.02 improvement a
+40\% relative change in a small, noisy quantity.
+
+\section{Experimental record}
+
+Table~\ref{tab:runs} collects the arms. All deltas are relative to the same v21.3 seed on the same
+held-out windows unless noted.
+
+\begin{reporttable}{Context-extension attempts and seed-relative results.}
+\label{tab:runs}
+\begin{tabular}{@{}p{2.7cm}p{4.3cm}rrr@{}}
+\toprule
+\textbf{Run} & \textbf{Change} & \textbf{2k $\Delta$} & \textbf{8k long-tail $\Delta$} & \textbf{Two-arm} \\
+\midrule
+v21.2 & 13k steps @16k, scalar $\gamma$ unfrozen & +0.0639 & $-$0.690 (16k) & +0.0418 $\rightarrow$ +0.0407 \\
+Pilot & 1.5k needle SFT & small & --- & --- \\
+Answer-only & 14k answer-only needle steps & collapse & --- & $-$0.106 / $-$0.150 \\
+C1 step 0 & $\gamma$ top-1/layer $\rightarrow$ 0.99975 & +0.0192 & +0.0404 & +0.0087 \\
+GLA 7k & 8k mix, 7k steps & $-$0.0293 & $-$0.2726 & +0.0471 \\
+GLA final & 12k steps + 1k repair & $-$0.0317 & $-$0.2784 & +0.0451 \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../../figures/why-context-fails.png}
+\caption{Seed versus 8k GLA final: the within-document by-position curves, the flat two-arm gain, and the near-local needle pattern. All values are from the held-out eval slice.}
+\label{fig:why}
+\end{figure}
+
+The final checkpoint is \file{lm8k_gla_chat}. Its seed is 2.591362; its final 2k criterion is
+2.559693. Its 8k long-tail is 2.964826 against a seed of 3.243222. Its two-arm is +0.045053 against
+a seed of +0.049144. The chat gate passes: concise cap 0/18, unclosed 0/18, median 56 tokens; the
+none condition has median 81 tokens. The gamma audit passes with 20 heads above the 8k path
+threshold and identical $\gamma$ values. The model is nevertheless not released because the
+functional context claim is unsupported.
+
+\section{What the numbers say}
+
+\subsection{A large long-tail gain with a flat context gain}
+
+The seed's eight position buckets are 3.3326, 3.2175, 3.2487, 3.2089, 3.2600, 3.2240, 3.2458 and
+3.2406. The final buckets are 3.0250, 2.9321, 2.9646, 2.9397, 2.9884, 2.9524, 2.9633 and 2.9664.
+The bucket deltas are $-$0.3076, $-$0.2854, $-$0.2841, $-$0.2692, $-$0.2716, $-$0.2717, $-$0.2825
+and $-$0.2743. The first bucket gains most; the last bucket gains least. The logged slope
+(bucket 8 minus bucket 1) changes from $-$0.0920 to $-$0.0587: the curve did flatten by 0.033, but
+the seed and final slope intervals overlap ([$-$0.1485, $-$0.0400] and [$-$0.1186, $-$0.0017]), and
+the last bucket is not the largest improvement. The defensible statement is that the gain is a
+broad level shift with an unresolved slope change, not that the model became better at using the
+last 8k tokens.
+
+The two-arm decomposition is decisive for interpretation. Arm A and arm B both improve by about
+0.273 nat: 3.3014 to 3.0283 and 3.2522 to 2.9832. The gap, which is the quantity the gate wants to
+increase, moves from 0.0491 to 0.0451. A model can improve both arms by becoming a better prose
+model without improving the marginal value of the distant prefix. That is what happened.
+
+\subsection{Controlled four-arm probe: the model is not context-blind}
+
+To distinguish "no context use" from "no improvement", we ran a free local probe on the existing
+16k model \file{longctx_16k}, 80 held-out 8k windows from 54 documents. All four arms score the
+same last 256 labels:
+
+\begin{itemize}
+\item A: only the last 512 tokens, with offset 7,680;
+\item B: the full 8k window;
+\item C: full window, with the far prefix [0, 7,680) replaced by a length-matched segment from a
+different document;
+\item D: full window, with the far prefix shuffled in 128-token blocks within the same document.
+\end{itemize}
+
+\begin{reporttable}{Controlled four-arm context probe (longctx\_16k; 80 windows, 54 documents). CIs are document-cluster bootstrap 95\%.}
+\label{tab:probe}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Arm} & \textbf{CE (nat)} & \textbf{Difference vs B} \\
+\midrule
+A: last 512 only & 2.6334 & B$-$A = $-$0.0436 [$-$0.0529, $-$0.0354] \\
+B: full 8k & 2.5898 & --- \\
+C: far other document & 2.6785 & C$-$B = +0.0887 [+0.0791, +0.0982] \\
+D: far shuffled & 2.6031 & D$-$B = +0.0133 [+0.0073, +0.0199] \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{../../figures/context-probe.png}
+\caption{Controlled four-arm probe on longctx\_16k, 80 held-out 8k windows. Full context (B) is better than local-only (A); an unrelated far prefix (C) is much worse; shuffling the far prefix (D) is slightly worse.}
+\label{fig:probe}
+\end{figure}
+
+The full context improves over the local-only arm; replacing far content with another document
+hurts far more; shuffling far order hurts modestly. The model does read distant content and some
+distant order. This is a genuine correction to the earlier "context-blind" interpretation. What
+the probe does not show is exact content retrieval: the effect is compatible with topic, style and
+document continuity, and the needle probe shows chance exact recall. The failure is therefore in
+the \emph{kind} of context use and in the training signal, not in a literal inability to see the
+prefix.
+
+\subsection{Retrieval: an exact-template result and a null general result}
+
+The final 8k needle probe scores 0.1206 pooled digit accuracy against a null arm of 0.1011;
+item accuracy is 0. At depth 0.1 the values are 0.0967 vs 0.1000; at 0.5, 0.1117 vs 0.1017; at
+0.9, 0.1533 vs 0.1017. Only the near-the-end cell is slightly above its null. This is consistent
+with the earlier distance curve: digit accuracy 0.95 within 128 tokens, 0.59 at 256--512, 0.21 at
+512--1k, and chance after about 1--2k, essentially unchanged by 16k long-context training.
+
+The answer-only run is a different and important case. Its 16k gate reports needle 1.000, null
+0.1168, null delta +0.883, item accuracy 1.000; the same checkpoint is at chance at 8k and 4k
+(reported 0.169 at 8,192 and 0.137 at 4,096), and its 2k criterion collapses to 4.56 at the 8k
+checkpoint and 6.65 at 16k. Its two-arm is negative ($-$0.150 / $-$0.106). The null arm rules out
+plain answer-digit bias; the correct description is \emph{template- and length-locked retrieval
+with catastrophic language-model forgetting}. Training and evaluation shared the same fixed
+needle/query templates; the 8k data design explicitly called this out as a leakage risk. This is
+not evidence that general retrieval is impossible, but it is strong evidence that the tested
+objective does not generalize and that the architecture can memorize a template at its trained
+length.
+
+\subsection{Why the LM-only run could not move the functional metric}
+
+Three mechanisms are directly visible in the data. First, the long-document objective provides no
+query or answer signal. The model is asked to predict the next token; distant tokens mostly add
+topic/style information, not a needed key--value pair. Second, the mix itself dilutes far-context
+signal: 20,000 pretrain rows are random flat windows (cross-document), 10,000 chat rows are padded
+to 8,193, and only 70,000 rows are within-document literature. In the mixed batches a large
+fraction of sequences have an unrelated or zero far prefix, and the pack has no document-boundary
+token. It is not surprising that the optimizer's cheapest solution is to use local context and
+ignore the rest. Third, the only functional signal is a diagnostic, not a loss term; nothing in
+training rewards a correct 5-digit key from 6k tokens back.
+
+The C1 step-0 control shows that merely installing a long decay path is not free. The calibrated
+20 heads have $w(8192)=0.129$, but at step 0 the 2k criterion is +0.0192, the 8k long-tail is
++0.0404 (worse), and the two-arm is +0.0087 against +0.0491 (a loss of 0.0405). The weights are
+adapted to short memory; the path must be trained, not merely switched on. Freezing $\gamma$
+prevents the v21.2 collapse (max $\gamma$ 0.99995 to 0.99958, no 16k path), but freezing preserves
+a path; it does not teach binding.
+
+\subsection{Architecture: a fixed-state bottleneck beyond the chunk}
+
+RetNet is not "attention-free". The implementation performs causal attention inside each
+128-token chunk; the cross-chunk path is the fixed recurrent state and the decay. The correct
+statement is that memory beyond 128 tokens is compressed into a fixed-size, interference-limited
+state. The state is content-addressed in the linear-attention sense, but it has no softmax
+lookup and no per-query selection of an arbitrary past token. GLA-S changes the decay to an
+input-dependent scalar per head; it does not add content-based addressing. Full GLA with
+per-channel gates is a different mechanism and was not tested. The theoretical literature on
+fixed-state sequence models supports caution about copying and state tracking, but it does not
+prove that this particular 0.5B model cannot learn a limited retrieval skill. The architecture is
+a plausible constraint, not an established cause of the observed null.
+
+\subsection{Evaluation: what the instruments can and cannot see}
+
+The 8k two-arm metric is a 256-label, 80-window comparison. It has no per-window output and no
+bootstrap in the evaluator; the registered CI requirement cannot be checked. The arm-A input is a
+512-token prefix of a model trained at 8,192, i.e. an out-of-distribution length; the absolute gap
+is nearly constant across models (+0.0418/+0.0407 at 16k, +0.0491/+0.0451 at 8k), which is
+consistent with a length/calibration artifact as much as with a learned ability. The metric
+averages 256 positions; a gain concentrated at the start of the span would look like topic
+priming, not retrieval. The 2k improvement is measured after the 1,000-step repair, whose purpose
+is to move the 2k metric, so it is not a clean measure of the long-context stage. The needle
+diagnostic has a null arm but no held-out-template 8k pack; the answer-only run's template was
+leaked. The chat gate is 18 prompts and does not test identity or relevance. Each instrument is
+useful, but none alone supports a strong capability claim.
+
+\section{Feasibility and decision}
+
+The session budget was 88.12 CNY. The 8k run consumed about 64.7 CNY, leaving about 23.4 CNY
+(1.4 GPU-hours at 16.72 CNY/h). A minimal decisive mixed LM+retrieval attempt is roughly 20,000
+steps at 8k = 1.31 B tokens. At the measured 1.35 iterations/s that is about 4.1 GPU-hours,
+69 CNY, plus at least 0.65 GPU-hours (11 CNY) for gates and export: about 80 CNY, 3.4 times the
+remaining budget and 91\% of the whole session. The full retrieval design (10.14 GPU-hours,
+169.52 CNY) is 1.9 times the session budget. A capability test is therefore not affordable now.
+
+This is a cost verdict, not a proof of impossibility. The one run that used retrieval supervision
+reached item-perfect exact retrieval at its trained 16k length, which shows that the architecture
+and optimizer can fit a retrieval template. What was never run is the intended combination:
+mixed LM+retrieval loss, multiple templates, and a held-out-template evaluator at 8k. The
+answer-only run is a warning about objective and template leakage, not a refutation of the mixed
+objective.
+
+The remaining work is a new capability project, not another 8k continuation: (i) build a
+template-disjoint 8k retrieval pack with single/multi-needle and span-QA rows; (ii) train a mixed
+LM+retrieval objective for 20k--50k steps with a frozen decay or GLA-S; (iii) evaluate held-out
+templates with a null arm, item accuracy, and a paired document-cluster two-arm CI; (iv) include a
+small hybrid sliding-window attention control. The project should not spend on another LM-only
+8k/16k run, and it should not use the 8k checkpoint as a release.
+
+For the product need, retrieval-augmented generation is the realistic answer. It keeps the 2k
+model, adds an external index, and does not require the recurrent state to memorize the document.
+
+\section{The newest success model: v21.3-chat}
+
+The newest released success is \textbf{v21.3-chat}, not the 8k lab artifact. It starts from
+v21.1-chat and applies 8,000 concise/instruction-following SFT steps plus 2,000 low-LR replay
+repair steps. Its held-out criterion is 2.5914 against the seed 2.5898, a delta of +0.0016; the
+C-end reference is 2.4885. On the 18-prompt suite it has 0/18 cap hits, 0/18 unclosed thinking
+spans, and a median 63 tokens (none: median 70). The exported weights are SHA256
+40a919bca43dfad776203af463598c79cd0f340b40c39a592995e518250fc54e; the HF release is
+\href{https://huggingface.co/Ayaka157/RetNet-0.5B-v21.3-chat}{Ayaka157/RetNet-0.5B-v21.3-chat}
+(commit 1cdd244). The local play service defaults to this checkpoint.
+
+The caveat is important: v21.3 passes the stopping/length gate, but manual tests still show weak
+identity, greeting and semantic relevance, including self-identification as another model and
+empty replies to simple greetings. The 18-prompt gate is not a general chat-quality gate. v21.3 is
+the newest success under the project's registered release gate, not a human-like assistant.
+
+The 8k artifact \file{lm8k_gla_chat} is a \emph{long-document adaptation} result: 2k 2.5597,
+8k long-tail 2.9648, chat gate pass, two-arm +0.0451. It is not released and does not replace
+v21.3.
+
+\section{Recommendations}
+
+\begin{enumerate}
+\item Keep v21.3-chat as the served model and do not release the 8k checkpoint under an
+effective-context label.
+\item Stop LM-only 8k/16k continuations; the result is predictable and the remaining budget is
+better spent elsewhere.
+\item If the capability question matters, fund the controlled mixed-retrieval + architecture
+experiment above; pre-register held-out \code{item_acc}, null delta, and a two-arm CI.
+\item For long-document product use, deploy RAG rather than waiting for in-model 8k retrieval.
+\item Keep the 8k long-document artifact only as a lab result, with an explicit label.
+\end{enumerate}
+
+\section{Limitations}
+
+The two-arm metric lacks a CI and per-window records; its 80-window point estimate cannot carry a
+precise zero. The controlled probe uses one model (longctx\_16k), 80 windows and natural text; the
+C arm changes topic as well as content, and the D arm uses block shuffling rather than sentence
+shuffling. The 8k run did not have a seed needle baseline under the same command. The answer-only
+result comes from a template-leaked pack and is a template result, not a general retrieval result.
+The budget figures are estimates from the provider rate, not a final invoice. The architecture
+discussion is mechanism-level; no width/depth ablation was run.
+
+\section{Conclusion}
+
+The project has not shown that a 0.5B RetNet can never learn 8k retrieval. It has shown that the
+executed LM-only recipe does not, that the installed decay is not sufficient, that a fixed
+state beyond 128 tokens is a serious constraint, that the functional evaluator is underpowered,
+and that a decisive retrieval-supervised experiment is not affordable with the remaining 23.4
+CNY. The correct engineering decision is to stop the 8k extension, keep v21.3-chat, label the 8k
+checkpoint as long-document adaptation, and either fund a new capability project or use RAG.
+
+\backmattersection{References}
+
+\begin{enumerate}
+\item Y. Sun et al. Retentive Network: A Successor to Transformer for Large Language Models.
+arXiv:2307.08691, 2023. \url{https://arxiv.org/abs/2307.08691}
+\item S. Yang et al. Gated Linear Attention Transformers with Hardware-Efficient Training.
+arXiv:2312.06635, 2023. \url{https://arxiv.org/abs/2312.06635}
+\item J. Jelassi et al. Repeat After Me: Transformers are Better than State Space Models at
+Copying. arXiv:2402.01032, 2024. \url{https://arxiv.org/abs/2402.01032}
+\item W. Merrill, J. Petty, A. Sabharwal. The Illusion of State in State-Space Models.
+arXiv:2404.08819, 2024. \url{https://arxiv.org/abs/2404.08819}
+\end{enumerate}
+
+\startappendix
+\section{Appendix A: Metric definitions}
+
+Arm A supplies $x[S-512:S]$ at offset $S-512$ and scores the last 256 labels; arm B supplies the
+full $x[0:S]$ at offset 0 and scores the same labels. The reported two-arm value is
+$\mathrm{CE}_A-\mathrm{CE}_B$. The controlled probe uses the same A/B definitions and adds C
+(far prefix from another document) and D (far prefix shuffled in 128-token blocks).
+
+\section{Appendix B: Token accounting}
+
+The 8k mix has 819.3 M slots, 678.5 M real tokens. The run used 0.786 B training tokens, 0.96
+epoch of the 100k-row mix and about two passes over the 274 M-token long-document pool. The
+lifetime exposure of the model is about 18.39 B tokens; the 8k stage is 4.3\% of it and 1.56
+tokens per parameter. The answer-only and pilot runs add only 0.098--1.05 B tokens.
+
+\section{Appendix C: Reproduction}
+
+The 8k run uses \file{tasks/post_8k_gla.json} and \file{tasks/plan_8k_safe.json}; the repair uses
+\file{tasks/post_8k_gla_repair.json}. The controlled probe is
+\file{logs/analysis/context_probe.py}. The gate and evaluation logs are in
+\file{downloads/8k_20261113/remote_logs_8k}. The paper sources are in
+\file{docs/latex/reports/longctx_v3/}.

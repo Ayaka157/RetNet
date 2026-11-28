@@ -1,154 +1,94 @@
-# RetNet-0.5B —— 从零手写的 RetNet，已修复、已扩展上下文、正在服务
+# RetNet-0.5B 与 SWA-RetNet-v2（汐 / Tide）
 
-本项目用 PyTorch **从零手写** retentive network 语言模型：不用 `torch.nn.Transformer`，也不用现成的
-RetNet 模块。递推、chunkwise 闭式扫描、分词器封装、打包格式、对话编码全部在本仓库里。
-依据论文 [Retentive Network: A Successor to Transformer for Large Language Models](https://arxiv.org/abs/2307.08621)
-（PDF 见 `docs/paper/2307.08621v4.pdf`）。
+用 PyTorch 从零实现的 RetNet 家族语言模型，在 AutoDL 云端 GPU 上训练，在本机 RTX 3070 上提供对话服务。
 
-当前状态（2026-10-29）：0.5B 模型已经**修复**（504M 参数全部存活，域内 held-out 判据 2.4885，基线
-3.5027），产出了**可用的对话导出**，并扩展到 **16k 长上下文导出**。对话模型在本机与公网提供试玩服务。
-长上下文导出显著改善长程语言建模，但**没有**带来 16k 功能性的检索能力——这个负结果如实记录，不回避。
+当前主线是 **SWA-RetNet-v2（513M，4k 上下文）** 及其双语对话权重 **汐 / Tide**，用于解决早期 **v21** 标量 RetNet 在长程信息更新与短轮次对话上的结构短板。仓库同时保留 v21 代码与对照服务，可在本地网页顶部直接切换对比。
 
-**技术报告（2026-10-29，中英双语）：**
-[中文 PDF](docs/latex/zh/RetNet-0.5B-技术报告.pdf) ·
-[English PDF](docs/latex/en/RetNet-0.5B-Technical-Report.pdf) — 完整训练账本、评测协议、能力分析与服务细节；
-双语共享源在 [`docs/latex/reports/0p5b_v2/`](docs/latex/reports/0p5b_v2/)。
+- **Hugging Face 合集：** [RetNet-0.5B — from-scratch training line](https://huggingface.co/collections/Ayaka157/retnet-05b-from-scratch-training-line-6afc5fe4007c9acacd1cb52f)
+- **当前主线权重（SWA-RetNet-v2，513M，4k）：**
+  - [Ayaka157/SWA-RetNet-v2-0.5B-Tide](https://huggingface.co/Ayaka157/SWA-RetNet-v2-0.5B-Tide) — SFT v3 对话模型（`汐 / Tide`，支持 5 档 `<|think|>` 思考控制）
+  - [Ayaka157/SWA-RetNet-v2-0.5B-Base](https://huggingface.co/Ayaka157/SWA-RetNet-v2-0.5B-Base) — 干净 4k 预训练基座（`5.45B` tokens，4k 验证 CE `2.6035`）
+- **旧版 v21 权重（504M 标量 RetNet，保留对照）：**
+  [v21.3-chat](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.3-chat) ·
+  [v21.1](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.1) ·
+  [v21.2 (16k)](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.2)
+- **技术报告（v21 阶段，中英双语）：**
+  [中文 PDF](docs/papers/RetNet-Long-Context-Technical-Report-ZH-CN.pdf) ·
+  [English PDF](docs/papers/RetNet-Long-Context-Technical-Report-EN-US.pdf)
 
-**已发布权重：** [v21.1](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.1) ·
-[v21.1-chat](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.1-chat) ·
-[v21.2 长上下文](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.2) — model card 中的限制与仓库一致；主发布仓库同时存放两本报告 PDF。
+## 架构（SWA-RetNet-v2）
 
+实现位于 `retnet_hf/modeling_retnet_v2.py`，训练走 chunkwise，推理走严格 O(1) 显存递推解码：
+
+```text
+参数量       513,081,852（词嵌入与输出层共享权重）
+层结构       24 层 = 19 层多尺度门控 Delta-Retention + 5 层局部滑窗 SWA GQA（第 4/9/14/19/23 层，W=512）
+宽度         d_model 1280，10 头（head_dim 128，kv_heads 2），SwiGLU 3200，深度可分离卷积 k=4
+词表         32,768 中英双语 BPE（预留单 token 特殊符 8:<|think|>、9:<|/think|>）
+上下文       4,096（2k WSD 稳态预训练 -> 4k 余弦退火）
+推理显存     严格 O(1) 状态 + W=512 局部环形缓存（无全局 KV Cache）
 ```
-参数量      504,179,896     （20 层，d_model 1408，22 头，ffn/value 2816）
-词表        20,000 BPE      （ByteLevel，训练与推理共用）
-上下文      2,048（训练）     （长上下文导出为 16,384；在线服务用 2048）
-递推        multi-scale retention，逐头可学习衰减 γ，固定 fp32
-三种形式    parallel（预填充）/ chunkwise（训练）/ recurrent（逐 token 解码），同一套权重
-位置        无绝对位置嵌入，只有逐头相对衰减 γ^Δ
-```
 
-## 结果（当前）
+## 实测结果
 
-| 版本 | 产物 | 是什么 | 数字 |
-| --- | --- | --- | --- |
-| v21.0 | `checkpoints/retnet_500m_v21_export` | v21 预训练轮结束后的基线 | 5 文件 held-out 判据 **3.5027** |
-| **v21.1** | `checkpoints/retnet_500m_repair_heldout` | **修复后的 headline（C-end 导出）** | 判据 **2.4885**（−1.014 nat），**100% 参数存活**（504,179,896 非零），逐文件 2.8187 / 1.6407 / 2.6485 / 2.2485 / 2.3742 |
-| v21.1-chat | `checkpoints/retnet_500m_repair_chat` | 对话产品变体（C-end 之后 +5k chat 步） | chat-val **2.2573**；加 chat 后 held-out 2.5898（+0.1013，单独标注的变体） |
-| v21.2 | `checkpoints/longctx_16k` | 长上下文导出（Tier 0，13k 步 @16k） | 2k 判据 **2.5524**；16k 文内长尾 **2.5942**（对照 3.2841）；needle@16k **0.0978 ≈ 随机** |
-| pilot | `archive/20261028_longctx_pull/models/needle_run` | 检索试点（1,500 步）——**不是发布版本** | 官方 needle 0.1402，null 臂 0.1343；`item_acc` 0 → 学到的不是检索 |
+### 当前主线 — SWA-RetNet-v2（2026-11）
 
-修复主目标（T1 ≤ 2.85）达成；长上下文的注册成功判据（T2）**部分达成**：16k 长程语言建模 −0.69 nat，
-但 needle 门失败。γ 校准假设被证伪（把校准过的衰减恢复原值，结果只变化 ≈0.01 nat），真正起作用的是
-长文档训练数据。完整分档表见 [`docs/RESULTS.md`](docs/RESULTS.md)。
+| 权重 | 阶段 | 关键指标 |
+| --- | --- | --- |
+| `milestone_wsd_stable_2k` | 2k 预训练（18k 步，4.72B tok） | 2k 验证 CE 均值 **2.7649**（`en_edu 2.986 / zh_edu 2.984 / zh_hq 3.014 / math 2.075`） |
+| **SWA-RetNet-v2-0.5B-Base** | 4k 退火（+2.8k 步，5.45B tok） | 4k 验证 CE 均值 **2.6035**（`2.844 / 2.830 / 2.801 / 1.939`）；4k 跨 SWA 窗 `Δ_marginal` EN **+0.0480**，ZH **+0.0332** |
+| `milestone_sft_4k/stage2_final` | SFT v2（双阶段双语对话） | SFT 验证 `dialogue 1.9534`；4k `Δ_marginal` EN **+0.0501**，ZH **+0.0330**；本地评测 **14/14**（旧版 `v21.3-chat` 为 4/14） |
+| **SWA-RetNet-v2-0.5B-Tide** | SFT v3（5,600 步，132.9k 条，97.1M 监督 tok） | 验证集 `weighted 1.6366`、**`dialogue 1.7677`**、`tide 1.7376`、`memory 0.0168`、`lm 2.6420`（仅 `+0.032` 漂移）；4k `Δ_marginal` EN **+0.0565**，ZH **+0.0254**；短轮次 6 连切 6/6 零复读；支持 `off/auto/low/medium/high` 5 档思考 |
+
+0.5B 规模下的已知边界（如实说明）：
+- 复杂多步算术、生僻专业推导的精确度仍受 0.5B 参数量限制；Tide 在遇到超出能力的问题时会优先承认不会，并可按约定附带明确标注的脑洞整活回答。
+- 超过 `W=512` 的纯随机数字大海捞针准确率仍偏低；语义级跨窗口多轮信息更新与纠错（1k–2.5k token）可稳定召回。
+
+### 旧版路线 — v21 标量 RetNet（2026-10 / 2026-11，归档对照）
+
+| 版本 | 角色 | 关键指标 |
+| --- | --- | --- |
+| v21.0 | 预训练基线（旧版） | 5 文件判据 3.5027；32.9% 参数存活 |
+| v21.1 | 修复基座（旧版） | 5 文件判据 2.4885；100% 参数存活（504,179,896） |
+| v21.3-chat | 旧版在线对话（旧版） | 简洁模式 0/18 撞上限、0 未闭合 `<think>`；本地对照评测 4/14 |
+| v21.2 | 16k 长上下文导出（旧版） | 16k 语言建模下降 0.69 nat，但 16k 检索仍接近随机（0.0978）；原因分析见 [`docs/ANALYSIS.md`](docs/ANALYSIS.md) |
 
 ## 快速开始
 
-环境：Python 3.12；训练/评测需要一张 CUDA 卡，数据构建与测试 CPU 即可。直接依赖见
-`requirements.txt`（`torch`、经 `retnet_hf` 使用的 `transformers`、`datasets`、`tokenizers`、`numpy`）。
+环境要求：Python 3.12，训练与 GPU 推理需 CUDA 环境，单元测试与数据构建 CPU 即可。
 
 ```powershell
 # 本仓库默认解释器
 C:\Tools\Miniconda3\envs\AI\python.exe -m pip install -r requirements.txt
 
-# 测试（不要导出 RETNET_FAST_CHUNKWISE；原因见 docs/EVAL.md）
-C:\Tools\Miniconda3\envs\AI\python.exe -m pytest tests -q
+# 运行核心测试（不要导出 RETNET_FAST_CHUNKWISE 或 RETNET_FUSED_CE）
+C:\Tools\Miniconda3\envs\AI\python.exe -m pytest tests/test_retnet_v2.py tests/test_sft_v3_tide.py tests/test_serve_dual_model.py -q
 
-# 训练启动器：一个 JSON = 一次 run
-C:\Tools\Miniconda3\envs\AI\python.exe run_task.py --config tasks/repair_v21_r1.json
-C:\Tools\Miniconda3\envs\AI\python.exe run_task.py --config tasks/repair_v21_r1.json --status
-C:\Tools\Miniconda3\envs\AI\python.exe run_task.py --config tasks/repair_v21_r1.json --dry
-
-# 域内判据（5 文件，4,454,400 token）+ 上下文指标
-C:\Tools\Miniconda3\envs\AI\python.exe scripts/repair/plan_eval.py `
-    --model checkpoints/retnet_500m_repair_heldout --tag heldout --by-position --ctx-ablation
-
-# chat 验证
-C:\Tools\Miniconda3\envs\AI\python.exe scripts/longctx/chat_val.py `
-    --model checkpoints/retnet_500m_repair_chat --tag chat
-
-# 长上下文门禁套件（2k 判据、by-position、needle）
-C:\Tools\Miniconda3\envs\AI\python.exe scripts/longctx/longctx_eval.py `
-    --model checkpoints/longctx_16k --tag g4 --all
-
-# 启动试玩服务（本机 127.0.0.1:8077/play/；隧道由脚本处理）
-.\serve\start_play.ps1 -Model checkpoints/retnet_500m_repair_chat
+# 启动本地双模型试玩服务（127.0.0.1:8077/play/）
+# 默认加载 SWA-RetNet-v2 汐/Tide（4k，5 档思考），可切回 v21.3-chat 对照
+.\serve\start_play.ps1 -NoTunnel
 .\serve\start_play.ps1 -Status
 .\serve\start_play.ps1 -Stop
 ```
 
-公网：<https://retnet.ayaka157.icu/play/> · 本机：<http://127.0.0.1:8077/play/> ·
-健康检查 JSON：`/play/api/health`。
+训练在租用的 AutoDL GPU 实例（2×RTX PRO 6000 96 GB，DDP，BF16）上执行；本机 RTX 3070 8 GB 负责开发、测试、本地评测与对话服务。SWA-RetNet-v2 预训练、SFT v3 数据构建与训练脚本见 [`scripts/retnet_v2/`](scripts/retnet_v2/)。
 
-## 功能分区 —— 什么在哪里
+## 目录分工
 
-仓库是一个项目的十个功能分区，每个分区只有一个版本（见 [`VERSIONS.md`](VERSIONS.md)、
-[`docs/DIRECTORY_MAP.md`](docs/DIRECTORY_MAP.md)）。
-
-| # | 功能分区 | 路径 | 版本 |
-| --- | --- | --- | --- |
-| 1 | 核心运行时：分词、对话编码、打包、数据、模型数学 | `retnet/` | runtime v2 |
-| 2 | HF 训练栈：建模、计划运行器、回调 | `retnet_hf/` | hf v2 |
-| 3 | 训练启动器 + run 配置 | `run_task.py` + `tasks/` | v2 |
-| 4 | 数据与评测工具 | `scripts/`（含 `repair/`、`longctx/`） | tools v2 |
-| 5 | 服务 / 部署 | `serve/` | serve v2 |
-| 6 | 基准测试框架 | `bench/` | bench v1 |
-| 7 | 验证 | `tests/` | v2 |
-| 8 | 文档 + 图 | 根目录 md + `docs/` + `figures/` | docs v2 |
-| 9 | 产物（模型、数据、日志——gitignore，仅在磁盘） | `checkpoints/`、`data_cache/`、`logs/` | 在用产物 |
-| 10 | 历史（不可变证据） | `archive/` | 已归档 |
-| — | 服务使用的对话 prompt 编码器 | `play_v2.py` | v2 |
-
-根目录文件：`README.md`、`README.zh-CN.md`、`ROADMAP.md`、`CANONICAL.md`、`FEATURES.md`、`RUNBOOK.md`、
-`VERSIONS.md`、`AGENTS.md`、`LICENSE`、`requirements.txt`、`.gitignore`、`.gitattributes`、`run_task.py`、
-`play_v2.py`。
-
-## 从哪里开始看
-
-| 想知道什么 | 去哪里 |
+| 路径 | 职责 |
 | --- | --- |
-| 当前文档总入口 | [`docs/INDEX.md`](docs/INDEX.md) |
-| 模型结构、训练栈、数据格式 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| 每个目录的职责与归属 | [`docs/DIRECTORY_MAP.md`](docs/DIRECTORY_MAP.md) |
-| 哪个版本是正典 | [`VERSIONS.md`](VERSIONS.md) · [`CANONICAL.md`](CANONICAL.md) |
-| 汇总结果与负结果 | [`docs/RESULTS.md`](docs/RESULTS.md) |
-| 训练 / 评测 / 服务命令 | [`RUNBOOK.md`](RUNBOOK.md) · [`docs/REPRODUCTION.md`](docs/REPRODUCTION.md) |
-| 训练阶段与门禁 | [`docs/TRAINING.md`](docs/TRAINING.md) |
-| 评测判据与协议 | [`docs/EVAL.md`](docs/EVAL.md) |
-| 数据包与形状 | [`docs/DATA.md`](docs/DATA.md) |
-| 服务与公网隧道 | [`docs/DEPLOY.md`](docs/DEPLOY.md) |
-| 做完了什么 / 下一步 / 明确不做 | [`ROADMAP.md`](ROADMAP.md) |
-| 功能 → 目录矩阵 | [`FEATURES.md`](FEATURES.md) |
+| `retnet_hf/modeling_retnet_v2.py` | SWA-RetNet-v2（513M）模型定义：门控 Delta-Retention + 局部 SWA |
+| `scripts/retnet_v2/` | v2 预训练、SFT v3 数据构建与训练、4k 上下文及行为对比评测 |
+| `serve/` | FastAPI + SSE 本地/隧道试玩服务（`v2_runtime.py`、`retnet_play_server.py`、`index.html`、SQLite 账号与会话存储） |
+| `retnet/`、`retnet_hf/modeling_retnet.py`、`run_task.py`、`tasks/` | 旧版 v21 标量 RetNet 运行时与计划训练栈（保留兼容与对照） |
+| `bench/`、`tests/` | 评测框架与 pytest 测试套件 |
+| `docs/` | 文档总入口：[`docs/INDEX.md`](docs/INDEX.md) |
+| `archive/`、`docs/archive/` | 历史只读归档与早期方案记录 |
 
-## 硬件与成本
+## 文档入口
 
-以下是本项目实际使用过的实例价格（AutoDL，元/小时）。训练当前没有在跑；本机 3070 只用于服务对话模型。
-
-| GPU | 价格 | 可用性 |
-| --- | --- | --- |
-| 2 × RTX PRO 6000 Blackwell 96 GB | ¥13.97 /h | 按 run 租用；修复 + 长上下文两轮用的就是它 |
-| 1 × RTX PRO 6000 96 GB | ¥6.98 /h | 未租用 |
-| 1 × RTX 3090 24 GB | ¥1.48 /h | 未租用 |
-| RTX 3070 8 GB（本机） | 免费 | 本机；跑试玩服务与测试 |
-| RTX 4090 Laptop（本机） | 免费 | 可经 SSH 用于本地训练 |
-| 无 GPU 实例（CPU 0.5 核） | ¥0.10 /h | 用于传文件 / 中转 |
-
-2026-10-27/28 这一轮：余额 ¥144.50；修复阶段约 ¥70（81k 步），长上下文阶段约 ¥59（13k 步 @16k），
-之后是检索试点与服务验证；机器已于 2026-10-28 04:20 关机，保留了约 ¥10 的底仓。
-详见 [`docs/RESULTS.md`](docs/RESULTS.md) 的预算小节。
-
-## 归档证据
-
-历史只搬不删：都在 `archive/` 与 `docs/archive/` 下，只作为证据——任何历史目录都不是运行路径。
-
-- [`archive/20261028_reorg/`](archive/20261028_reorg/) —— 本次重整：审计快照（`snapshots/`）、
-  旧根目录/目录树、旧代码/脚本/checkpoint/数据/日志、索引与报告。
-- [`archive/20261028_recover/`](archive/20261028_recover/) —— 三台旧 AutoDL 机器的抢救
-  （模型、完整日志集、数据集重建说明 `RECIPES.md`）。
-- [`archive/20261028_longctx_pull/`](archive/20261028_longctx_pull/) —— 拉回的长上下文产物与模型副本
-  （正典副本在 `checkpoints/`）。
-- [`docs/archive/`](docs/archive/) —— 旧笔记（`notes-2026-10/`）、2026-10 计划集
-  （`plans-2026-10/`）、报告源码（`report-src-2026-10/`）与 2026-10-24 恢复的笔记。
+从 [`docs/INDEX.md`](docs/INDEX.md) 开始。常用文档：[`docs/RESULTS.md`](docs/RESULTS.md)、[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)、[`docs/DEPLOY.md`](docs/DEPLOY.md)、[`docs/PLAN-tide-sft-v3-2026-11.md`](docs/PLAN-tide-sft-v3-2026-11.md)、[`ROADMAP.md`](ROADMAP.md)、[`VERSIONS.md`](VERSIONS.md)、[`CANONICAL.md`](CANONICAL.md)。
 
 ## 许可证
 
-MIT —— 见 [LICENSE](LICENSE)。
+MIT — 见 [LICENSE](LICENSE)。

@@ -1,0 +1,19 @@
+{
+  "plan_version": 1,
+  "seq_len": 16384,
+  "min_free_gb": 10,
+  "stages": [
+    {
+      "name": "needle_answer_rate",
+      "data_dir": "data_cache/posttrain/needle_answer",
+      "mode": "packed",
+      "steps": 500,
+      "gc": false
+    }
+  ],
+  "lr": {"peak": 2.0e-05, "min": 2.0e-06, "warmup": 20},
+  "save_steps": 1000,
+  "eval_steps": 1000,
+  "val_dir": "data_cache/longctx/val_16k_flat",
+  "notes": "500-step throughput probe at the exact retrieval shape before the paid 16k run. Expected >=1.11 it/s; if slower, cut retrieval to 12,000 steps or abort."
+}

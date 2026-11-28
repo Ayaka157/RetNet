@@ -11,7 +11,7 @@ part has exactly one canonical directory and one version; anything not on this m
 | 2 | HF training stack | `retnet_hf/` | hf v2 | live |
 | 3 | Training launcher + run configs | `run_task.py` + `tasks/` | v2 | live |
 | 4 | Data + evaluation tooling | `scripts/` (`repair/`, `longctx/`) | tools v2 | live |
-| 5 | Serving / deployment | `serve/` | serve v2 | live |
+| 5 | Serving / deployment | `serve/` | serve v3 | live |
 | 6 | Benchmark harness | `bench/` | bench v1 | live (legacy scoring basis) |
 | 7 | Verification | `tests/` | v2 | live |
 | 8 | Documentation + figures | root `*.md` + `docs/` + `figures/` | docs v2 | live |
@@ -81,13 +81,15 @@ probes are archived under `archive/20261028_reorg/scripts_legacy/` (linux helper
 `scripts/repair/gla_kernel.py` + `gla_train_patch.py` are the conversion-tool copies that stay live
 alongside the training-side `retnet_hf/` versions.
 
-### `serve/` — serve v2 (live)
+### `serve/` — serve v3 (live)
 
 | File | Function |
 | --- | --- |
-| `retnet_play_server.py` | FastAPI + SSE play server: single-worker FIFO, recurrent decoding, `--root_path /play`, `--context 2048` |
-| `index.html` | browser UI (streaming chat, Markdown + KaTeX LaTeX rendering with code blocks/copy, stats under the reply, mobile layout, default 384 new tokens, AES preset, **default concise system prompt** since 2026-10-29, cancellable generation, `#settings` opens the panel) |
-| `start_play.ps1` | one-command start/stop/status/clean for backend + cloudflared connector + supervisor |
+| `retnet_play_server.py` | FastAPI + SSE play server: single-worker FIFO, recurrent decoding, `--root_path /play`, `--context 2048`; account/conversation endpoints, chat persistence, title jobs, `--accounts_db` |
+| `play_store.py` | SQLite store (no torch/FastAPI): users (PBKDF2), hashed cookie sessions, conversations, messages with `reply_ids` + per-turn `meta`, import/restore |
+| `play_titles.py` | model-generated conversation titles from the same served weights (prompt, sanitize/fallback, `generate_title`) |
+| `index.html` | browser UI (streaming chat, Markdown + KaTeX LaTeX rendering with code blocks/copy, stats under the reply, mobile layout, default 384 new tokens, AES preset, **default concise system prompt** since 2026-10-29, cancellable generation, `#settings` opens the panel; accounts dialog, conversation sidebar, data-format/plain-text export, data-format import) |
+| `start_play.ps1` | one-command start/stop/status/clean for backend + cloudflared connector + supervisor; `-AccountsDb` moves the store |
 | `_play_supervisor.ps1` | watchdog: polls pids every 3 s and cleans up orphaned service processes |
 | `DEPLOY.md` | original deployment mechanics (host names redacted); current facts in [`../docs/DEPLOY.md`](../docs/DEPLOY.md) |
 

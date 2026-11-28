@@ -17,9 +17,17 @@ retnet_hf/train.py        one process per GPU; builds the model/data/callbacks f
 retnet_hf/plan.py         reads/reloads the stage plan at stage boundaries (hot-reloadable budgets)
 ```
 
-Training hardware for the current line: **2 × RTX PRO 6000 96 GB, DDP (`nproc: 2`), bf16, chunkwise,
+Legacy released-line training configuration: **2 × RTX PRO 6000 96 GB, DDP (`nproc: 2`), bf16, chunkwise,
 chunk 128, AdamW-8bit, batch 16/GPU × seq 2048 = 65,536 tokens/step** (at 16k: batch 2/GPU × 16,384 =
 65,536 tokens/step). Measured throughput: 1.56–1.70 it/s (`≈110k tok/s`) at 2k; 1.55–1.67 it/s at 16k.
+
+For GLA training, `gla_core_dtype: fp32` is a default-off task option that keeps
+optimizer parameters in FP32; `precision: bf16` independently enables BF16
+compute autocast. The legacy default core storage is BF16. Do not assume the
+8-bit optimizer supplies FP32 master parameters. Verify that an update at the
+actual learning rate survives storage rounding, in addition to checking finite
+loss/gradients. The 2026-11-15 pilot ran this option successfully but failed its
+behavioural and retention gates; see the [pilot report](research/LONG-DIALOGUE-PILOT-2026-11-15.md).
 
 ## 2. Canonical stages
 

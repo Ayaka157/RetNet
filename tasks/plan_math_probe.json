@@ -1,0 +1,24 @@
+{
+  "plan_version": 1,
+  "seq_len": 2048,
+  "min_free_gb": 10,
+  "stages": [
+    {
+      "name": "math_probe",
+      "data_dir": "data_cache/posttrain/math_probe",
+      "mode": "flat",
+      "steps": 5000,
+      "gc": false,
+      "min_shards": 3
+    }
+  ],
+  "lr": {
+    "peak": 1e-05,
+    "min": 1e-06,
+    "warmup": 100
+  },
+  "save_steps": 1000,
+  "eval_steps": 1000,
+  "val_dir": "data_cache/val_pack",
+  "notes": "Optional secondary probe: continued math pretraining on open_web_math shards; 5k steps at 2xPRO. Code data is not in the canonical local packs, so this probes math only; run only if reserve remains after chat/retrieval gates."
+}

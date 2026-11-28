@@ -1,0 +1,23 @@
+{
+  "plan_version": 1,
+  "seq_len": 2048,
+  "min_free_gb": 10,
+  "stages": [
+    {
+      "name": "chat_replay_repair",
+      "data_dir": "data_cache/posttrain/chat_replay_repair",
+      "mode": "packed",
+      "steps": 2000,
+      "gc": false
+    }
+  ],
+  "lr": {
+    "peak": 2e-06,
+    "min": 2e-06,
+    "warmup": 50
+  },
+  "save_steps": 1000,
+  "eval_steps": 1000,
+  "val_dir": "data_cache/val_pack",
+  "notes": "2k-step low-LR replay repair from the 8k chat SFT; 20% pretrain replay to recover held-out criterion while keeping concise style."
+}

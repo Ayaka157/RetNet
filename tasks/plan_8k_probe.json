@@ -1,0 +1,13 @@
+{
+  "plan_version": 1,
+  "seq_len": 8192,
+  "min_free_gb": 20,
+  "stages": [
+    {"name": "mix8k_probe", "data_dir": "data_cache/8k/mix8k", "mode": "packed", "steps": 200, "gc": false}
+  ],
+  "lr": {"peak": 1e-6, "min": 1e-6, "warmup": 0},
+  "save_steps": 1000,
+  "eval_steps": 1000,
+  "val_dir": "data_cache/longctx8k/val_8k_flat",
+  "notes": "P0 8k throughput/memory probe: 200 steps at exact batch/seq; no checkpoint needed."
+}

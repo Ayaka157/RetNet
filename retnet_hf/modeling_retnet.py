@@ -42,7 +42,8 @@ class RetNetHFConfig(PretrainedConfig):
                  tie_weights=True, embed_scale=None, prompt_loss_weight=0.1,
                  use_gla=False, use_swiglu=False, use_growth_ln=False,
                  growth_old_dim=None, checkpoint_layers=-1,
-                 gla_rank=0, gla_groups=1, gla_layers=None, **kwargs):
+                 gla_rank=0, gla_groups=1, gla_layers=None,
+                 objective_loss_weights=None, **kwargs):
         super().__init__(**kwargs)
         self.vocab_size = vocab_size
         self.d_model = d_model
@@ -55,6 +56,10 @@ class RetNetHFConfig(PretrainedConfig):
         self.tie_weights = tie_weights
         self.embed_scale = embed_scale
         self.prompt_loss_weight = prompt_loss_weight
+        if objective_loss_weights is not None:
+            from .objective_loss import validate_objective_weights
+            objective_loss_weights = validate_objective_weights(objective_loss_weights)
+        self.objective_loss_weights = objective_loss_weights
         self.use_gla = use_gla
         self.use_swiglu = use_swiglu
         self.use_growth_ln = use_growth_ln
@@ -221,27 +226,38 @@ class MultiScaleRetention(nn.Module):
     def _parallel_final_state(self, k, v, state):
         bsz, _, tgt_len, key_dim = k.shape
         idx = torch.arange(tgt_len, device=k.device)
-        weights = self.gamma.to(device=k.device, dtype=torch.float32)[:, None] ** (tgt_len - 1 - idx)
-        new_state = torch.einsum("bhtk,bhtv,ht->bhkv", k, v, weights.to(k.dtype))
+        gamma = self.gamma.to(device=k.device, dtype=torch.float32)
+        weights = gamma[:, None] ** (tgt_len - 1 - idx)
+        # Decode consumes a persistent fp32 state. Autocast would otherwise
+        # downcast this einsum even after explicitly converting its inputs.
+        with torch.autocast(device_type=k.device.type, enabled=False):
+            new_state = torch.einsum("bhtk,bhtv,ht->bhkv", k.float(), v.float(), weights)
         if state is not None:
-            gamma_pow = self.gamma.to(device=k.device, dtype=k.dtype) ** tgt_len
-            new_state = gamma_pow.view(1, -1, 1, 1) * state + new_state
+            gamma_pow = gamma ** tgt_len
+            new_state = gamma_pow.view(1, -1, 1, 1) * state.float() + new_state
         return new_state
 
     def _recurrent_retention(self, q, k, v, state):
         bsz, _, tgt_len, key_dim = q.shape
         value_head_dim = v.shape[-1]
+        # Slow decays such as .99995 round to 1 in bf16. Keep both the
+        # decay and state arithmetic in fp32; only the output joins the
+        # activation dtype again for GroupNorm and the output projection.
+        output_dtype = q.dtype
+        q, k, v = q.float(), k.float(), v.float()
         if state is None:
             state = torch.zeros(bsz, self.num_heads, key_dim, value_head_dim,
-                                device=q.device, dtype=q.dtype)
-        gamma = self.gamma.to(device=q.device, dtype=q.dtype)
+                                device=q.device, dtype=torch.float32)
+        else:
+            state = state.float()
+        gamma = self.gamma.to(device=q.device, dtype=torch.float32)
         # docs/00 E21：解码时 tgt_len 恒为 1，走快路径，省掉 Python 循环与
         # list/stack 的物化。数学与下面的循环逐位相同。
         if tgt_len == 1:
             state = gamma.view(1, -1, 1, 1) * state + \
                 k[:, :, 0, :].unsqueeze(-1) * v[:, :, 0, :].unsqueeze(-2)
             out = torch.sum(q[:, :, 0, :].unsqueeze(-1) * state, dim=-2).unsqueeze(2)
-            return out, state
+            return out.to(output_dtype), state
         outputs = []
         for t in range(tgt_len):
             state = gamma.view(1, -1, 1, 1) * state + \
@@ -249,7 +265,7 @@ class MultiScaleRetention(nn.Module):
             out_t = torch.sum(q[:, :, t, :].unsqueeze(-1) * state, dim=-2)
             outputs.append(out_t)
         output = torch.stack(outputs, dim=2)
-        return output, state
+        return output.to(output_dtype), state
 
     def _chunkwise_retention(self, q, k, v, state, chunk_size):
         """Equation (7): inner-chunk parallel + cross-chunk recurrent state."""
@@ -303,7 +319,11 @@ class MultiScaleRetention(nn.Module):
             if return_state:
                 new_state = self._parallel_final_state(k, v, state)
         elif mode == "recurrent":
-            output, new_state = self._recurrent_retention(q, k, v, state)
+            if getattr(self, "gate", None) is not None:
+                from .gla_kernel import gla_recurrent
+                output, new_state = gla_recurrent(q, k, v, self.gate(x), state)
+            else:
+                output, new_state = self._recurrent_retention(q, k, v, state)
         elif mode == "chunkwise":
             output, new_state = self._chunkwise_retention(q, k, v, state, chunk_size)
         else:
@@ -584,7 +604,9 @@ class RetNetForCausalLM(PreTrainedModel):
         # path vs 3.595 -> 3.568 with the chunked CE. It is active only when the Trainer passes
         # `wcodes`, which is why all early training runs diverged. Keep it OFF unless both env
         # vars are explicitly set (RETNET_ALLOW_FUSED_CE is the safety interlock).
-        _fused = (os.environ.get("RETNET_FUSED_CE") == "1"
+        objective_weights = getattr(self.config, "objective_loss_weights", None)
+        _fused = (objective_weights is None
+                  and os.environ.get("RETNET_FUSED_CE") == "1"
                   and os.environ.get("RETNET_ALLOW_FUSED_CE") == "1"
                   and labels is not None and wcodes is not None)
         logits = None
@@ -619,8 +641,12 @@ class RetNetForCausalLM(PreTrainedModel):
             # docs/00 E22：不再对整段 logits 做 .float()（B=16,L=2048,V=20000 时
             # 那是约 2.6 GB 的 fp32 副本），改为按 token 分块求 CE。
             # 数值与旧实现一致：同样的权重码、同样的“除以权重和”。
-            loss = _chunked_weighted_ce(logits, labels, wcodes,
-                                        self.config.prompt_loss_weight)
+            if objective_weights is not None:
+                from .objective_loss import objective_normalized_ce
+                loss = objective_normalized_ce(logits, labels, wcodes, objective_weights)
+            else:
+                loss = _chunked_weighted_ce(logits, labels, wcodes,
+                                            self.config.prompt_loss_weight)
 
         return build_causal_lm_output(loss, logits)
 
@@ -643,7 +669,13 @@ class RetNetForCausalLM(PreTrainedModel):
         ids = input_ids.to(device)
         states = [None] * len(self.blocks)
         if ids.shape[1] > 1:
-            logits, states = self._forward_hidden(ids, mode="parallel", return_state=True)
+            if int(getattr(self.config, "gla_rank", 0) or 0) > 0:
+                # GLA chunkwise prefill; the padded kernel accepts any prompt length.
+                chunk = int(getattr(self.config, "chunk_size", 128) or 128)
+                logits, states = self._forward_hidden(ids, mode="chunkwise",
+                                                       return_state=True, chunk_size=chunk)
+            else:
+                logits, states = self._forward_hidden(ids, mode="parallel", return_state=True)
             next_logits = logits[:, -1]
         else:
             next_logits, states = self._forward_hidden(ids, mode="recurrent", states=states,

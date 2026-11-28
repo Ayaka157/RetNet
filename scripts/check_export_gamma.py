@@ -8,7 +8,7 @@ head decayed back to a ≈1.6k horizon (`docs/ANALYSIS.md` §4); this script is 
     python scripts/check_export_gamma.py --model checkpoints/longctx_16k --claim-context 16384
     python scripts/check_export_gamma.py --model checkpoints/retnet_500m_repair_chat --claim-context 2048
 
-Exit code 1 if a 16k claim has fewer than `--min-heads` heads with w(16k) >= `--min-w`.
+Exit code 1 if an 8k/16k/32k claim has fewer than `--min-heads` heads with w(16k) >= `--min-w`.
 """
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ def main() -> int:
         "min_heads": args.min_heads,
     }
     ok = True
-    if args.claim_context >= 16384:
+    if args.claim_context >= 8192:
         kept = int((weights >= args.min_w).sum())
         ok = kept >= args.min_heads
         report["retained_heads"] = kept

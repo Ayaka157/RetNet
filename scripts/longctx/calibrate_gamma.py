@@ -56,6 +56,9 @@ CANDIDATES = {
     "C1": {"top_k": 1, "target": 0.99995, "note": "top-1/layer -> max(gamma, 0.99995)"},
     "C2": {"top_k": 2, "target": 0.99990, "note": "top-2/layer -> max(gamma, 0.9999)"},
     "C3": {"top_k": 2, "target": 0.99995, "note": "top-2/layer -> max(gamma, 0.99995)"},
+    "C1_8K": {"top_k": 1, "target": 0.99990, "note": "8k plan: top-1/layer -> max(gamma, 0.9999), w(8192)=0.44"},
+    "C1_8K_SOFT": {"top_k": 1, "target": 0.99980, "note": "8k plan fallback: top-1/layer -> max(gamma, 0.9998), w(8192)=0.19, lower 2k cost"},
+    "C1_8K_SOFT2": {"top_k": 1, "target": 0.99975, "note": "8k plan: top-1/layer -> max(gamma, 0.99975), w(8192)=0.13"},
 }
 
 

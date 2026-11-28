@@ -1,0 +1,19 @@
+{
+  "plan_version": 1,
+  "seq_len": 2048,
+  "min_free_gb": 10,
+  "stages": [
+    {
+      "name": "chat_repair",
+      "data_dir": "data_cache/posttrain/chat_replay_repair",
+      "mode": "packed",
+      "steps": 1000,
+      "gc": false
+    }
+  ],
+  "lr": {"peak": 2e-6, "min": 2e-6, "warmup": 50},
+  "save_steps": 1000,
+  "eval_steps": 1000,
+  "val_dir": "data_cache/val_pack",
+  "notes": "v21.3-style 20% replay chat repair after the 8k LM stage; 1k steps, LR 2e-6 constant, frozen gamma."
+}

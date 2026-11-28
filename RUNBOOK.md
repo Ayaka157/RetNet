@@ -29,7 +29,7 @@ instance → pull checkpoints and the small log/summary set → stop the instanc
 | Local interpreter | `C:\Tools\Miniconda3\envs\AI\python.exe` (Python 3.12) |
 | Python package root | repository root (`E:\Workspaces\RetNet`) — run every command from there |
 | Training/decode GPU | local RTX 3070 8 GB (serving/tests); rented 2× RTX PRO 6000 96 GB (training) |
-| Remote training | AutoDL instances, SSH aliases set by `scripts/setup_autodl_clone_ssh.ps1` (flat in `scripts/`); `autodl2` was the 2026-10-27/28 host (stopped) |
+| Remote training | AutoDL instances, SSH aliases set by `scripts/setup_autodl_clone_ssh.ps1`; `autodl2` now targets the replacement GPU instance ([2026-11-15 verification](docs/research/REMOTE-MIGRATION-2026-11-15.md)) |
 | Remote GPU env | `export PATH=/root/miniconda3/bin:$PATH`; torch 2.8.0+cu128, transformers 4.57.6, bitsandbytes 0.50.2, accelerate 1.15.0 |
 | Cache/HF | `HF_HOME=E:\Workspaces\RetNet\hf_cache` (historical); big files on E: only |
 | Never run | `pip install` on the training instance without checking versions; destructive git commands |
@@ -159,11 +159,19 @@ would do.
 .\serve\start_play.ps1 -Clean                                       # force cleanup (stale state file / hard kill)
 .\serve\start_play.ps1 -NoTunnel                                    # backend only (no cloudflared)
 .\serve\start_play.ps1 -Foreground                                  # debug backend in the foreground
+.\serve\start_play.ps1 -AccountsDb logs\play_accounts.db            # optional: move account/history DB
 ```
 
 - Local: `http://127.0.0.1:8077/play/` · public: `https://retnet.ayaka157.icu/play/` ·
   health: `GET /play/api/health` (must report `"model": "checkpoints/retnet_500m_repair_chat"`,
-  `"dtype": "bf16"`, `"context_max": 2048`, `"params": 504179896`).
+  `"dtype": "bf16"`, `"context_max": 2048`, `"params": 504179896`, `"accounts": true`).
+- **Accounts / history / titles (serve v3):** anonymous visitors are temporary-chat only; registered
+  users persist conversations in SQLite (default `logs/play_accounts.db`, `--accounts_db`/`-AccountsDb`
+  to move it) and get model-generated titles from the same served weights (`serve/play_titles.py`).
+  Back up the DB while stopped (or `sqlite3 … ".backup …"` while running); deleting it resets accounts
+  and history. Backend edits (`retnet_play_server.py`, `play_store.py`, `play_titles.py`) need a
+  controlled restart; `index.html` is read per request. API and export/import format:
+  [`docs/DEPLOY.md`](docs/DEPLOY.md) §6.
 - The server binds `127.0.0.1` only on purpose; the public path is the cloudflared tunnel (no port
   forwarding, no firewall rules). Do not expose port 8077 directly.
 - Do not stop or restart the service while a training run or a reorganisation is moving files under
@@ -196,7 +204,9 @@ would do.
 ## 7. Verification checklist (before claiming work is done)
 
 - [ ] `python -m pytest tests -q` green; import smoke for `retnet`, `retnet_hf`, `serve`, `bench`,
-      `run_task`, `play_v2`.
+      `run_task`, `play_v2`. Serving tests: `tests/test_play_v2_prompt.py`,
+      `tests/test_play_accounts.py` (accounts/sessions/history/import, HTTP contract, no model),
+      `tests/test_play_titles.py` (title prompt/sanitize/generation contract, fake model).
 - [ ] Canonical paths exist with the expected contents (models load with `from_pretrained`, 365 keys,
       expected file sizes; data packs readable via mmap headers; logs dirs present).
 - [ ] No new references to moved paths (`20261024_*`, `legacy/`, `Kaggle/`, `research/`, `Papers/`,
@@ -205,7 +215,9 @@ would do.
 - [ ] `GET /play/api/health` returns 200 with the expected model; do not restart it just to verify.
 - [ ] After UI changes, `GET /play/` still serves the page (index.html is read per request) and the
       inline JS parses (`node --check` on the extracted `<script>`); the default system prompt is the
-      concise preset and can be cleared/overridden in 设置.
+      concise preset and can be cleared/overridden in 设置; anonymous chat still works without a cookie
+      and stores nothing; logged-in conversation open/continue/title/export/import flows work against a
+      live `-NoTunnel` backend (see `docs/DEPLOY.md` §6).
 - [ ] `docs/` top level contains exactly the current docs set plus `archive/`, `latex/`, `paper/`.
 - [ ] Report written in `archive/20261028_reorg/reports/<member>.md`.
 

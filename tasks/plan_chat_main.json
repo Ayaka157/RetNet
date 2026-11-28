@@ -1,0 +1,23 @@
+{
+  "plan_version": 1,
+  "seq_len": 2048,
+  "min_free_gb": 10,
+  "stages": [
+    {
+      "name": "chat_if",
+      "data_dir": "data_cache/posttrain/chat_if_surgical",
+      "mode": "packed",
+      "steps": 8000,
+      "gc": false
+    }
+  ],
+  "lr": {
+    "peak": 1e-05,
+    "min": 1e-06,
+    "warmup": 200
+  },
+  "save_steps": 1000,
+  "eval_steps": 1000,
+  "val_dir": "data_cache/val_pack",
+  "notes": "Main chat/IF SFT: 8k steps on prompt-aligned concise data with 3 system-prompt conditions; winner of the 2k A/B only."
+}

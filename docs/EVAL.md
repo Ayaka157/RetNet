@@ -61,6 +61,14 @@ Secondary criteria (both must be reported at every gate):
 
 ## 4. Long-context evaluation
 
+> **2026-11 campaign note.** The current retrieval run uses the same registered T2 gate below, but a
+> new data design: 20,000 needle rows with **answer-only** loss (last five tokens weight 1) staged
+> separately from 8,000 long-doc + pretrain replay rows. The replay stage runs first (2k steps), then
+> the answer-only needle stage (14k steps). `item_acc ≥ 0.001` is a smoke gate, not a claim of
+> retrieval: the claim bar remains the T2 Δ and absolute needle gate below. Old `retrieval_mix`
+> numbers are legacy and must be labelled as such.
+
+
 Protocol (all measured on the **eval slice** of the document-hash holdout, fp32 γ pinned):
 
 | Metric | Definition | Purpose |
@@ -151,3 +159,21 @@ have not been re-scored. See `bench/CONTRACT.md` for the item/DSL contract.
 4. Report `Δ_ablate`/`Δ_marginal` with both baseline and final values, plus the validation row.
 5. Keep negative results (retrieval pilot, 32k zero-shot, chat regression) in the same table as gains.
 6. Label legacy numbers whenever an old model's figure appears.
+
+
+### 8k campaign gates (2026-11-12, seed-relative to v21.3-chat)
+
+The 8k campaign is a long-document/context adaptation, not a retrieval claim by default. All deltas are
+paired against the seed v21.3-chat on the same windows/items.
+
+| Metric | T2 | T1 |
+|---|---|---|
+| 2k criterion Δ | ≤ +0.03 | ≤ +0.02 |
+| 8k within-document long-tail Δ | ≤ −0.15 | ≤ −0.25 |
+| 8k two-arm `Δ_marginal_long` gain | ≥ +0.02 and CI > 0 | ≥ +0.04 |
+| chat (concise, n=18 directional) | cap ≤10 %, unclosed ≤2 %, median 20–150 | no worse than seed |
+| decay integrity | 20 heads with w(8k) ≥0.1; only γ changed; frozen equality | — |
+
+The 8k needle result is **diagnostic only** (chance ≈0.1161 at 8k); it is not a release gate. If
+long-tail passes but two-arm does not, the release is labelled "8k long-document adaptation", not
+"effective 8k context". The full execution contract is `docs/PLAN-8k-2026-11.md`.

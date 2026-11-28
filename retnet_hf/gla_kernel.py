@@ -27,11 +27,11 @@ mask; here C=128 single-level, exact (not the sub-chunk approximation) because t
 token before the scan. All exponents are differences of cumulative log-decays in the safe direction, so
 no exp(+large) overflow appears even for γ=0.1.
 
-Scope: **chunkwise ONLY** (training + chunkwise evaluation) is implemented and measured here.
-`MultiScaleRetention` routes `mode="chunkwise"` through this kernel; `mode="recurrent"` (decode) and
-`mode="parallel"` (prefill) keep the scalar-gamma paths in this round. The GLA-S export is therefore
-labelled **training/chunkwise-evaluation only** (GC4 in GLA_PLAN); serving stays on the non-GLA repaired
-model. `gla_recurrent_reference` is a correctness reference only (slow loop), not a serving path.
+Scope: **chunkwise training/evaluation + recurrent decode + chunkwise prefill** are implemented.
+`MultiScaleRetention` routes `mode="chunkwise"` through this kernel and, when the recurrent GLA path is
+enabled, `mode="recurrent"` through `gla_recurrent`; `RetNetForCausalLM.generate` uses chunkwise prefill
+for GLA models and recurrent decode afterwards. The parallel mode remains scalar, but it is not used by
+the GLA serving path. `gla_recurrent` is a per-token loop, not a fast batched decode kernel.
 """
 from __future__ import annotations
 
@@ -55,8 +55,10 @@ class HeadGate(torch.nn.Module):
             self.w2.bias.copy_(torch.log(gam).repeat_interleave(groups))
 
     def forward(self, x):                       # x [B,L,d] -> fp32 log decay [B,L,H,G]
-        z = self.w2(self.w1(x.float()))
-        return torch.clamp(z, max=0.0)
+        # FP32 parameters alone do not prevent AMP from downcasting Linear.
+        with torch.autocast(device_type=x.device.type, enabled=False):
+            z = self.w2(self.w1(x.float()))
+            return torch.clamp(z, max=0.0)
 
     def extra_params(self) -> int:
         return sum(p.numel() for p in self.parameters())
@@ -102,7 +104,7 @@ def _cast(x, dt):
     return x.to(dt)
 
 
-def gla_chunkwise(q, k, v, g_t, state, chunk_size: int):
+def _gla_chunkwise_exact(q, k, v, g_t, state, chunk_size: int):
     """Chunkwise GLA with input-dependent grouped decay.
 
     q,k: [B,H,L,kd]; v: [B,H,L,vd]; g_t: [B,L,H] (G=1) or [B,L,H,G] fp32 log-decay ≤0.
@@ -148,20 +150,53 @@ def gla_chunkwise(q, k, v, g_t, state, chunk_size: int):
         "see GLA_PLAN_v2 §3/§9). Use groups=1 (GLA-S) or the scalar fast kernel.")
 
 
+def gla_chunkwise(q, k, v, g_t, state, chunk_size: int):
+    """Padded wrapper: supports prompt lengths not divisible by the chunk size.
+
+    Zero k/v/g at pad positions leave the recurrent state unchanged; the returned out is trimmed.
+    """
+    B, H, L, kd = q.shape
+    vd = v.shape[-1]
+    C = int(chunk_size)
+    pad = (-L) % C
+    if pad == 0:
+        return _gla_chunkwise_exact(q, k, v, g_t, state, C)
+    qp = torch.nn.functional.pad(q, (0, 0, 0, pad))
+    kp = torch.nn.functional.pad(k, (0, 0, 0, pad))
+    vp = torch.nn.functional.pad(v, (0, 0, 0, pad))
+    if g_t.dim() == 4:
+        gp = torch.nn.functional.pad(g_t, (0, 0, 0, pad))
+    else:
+        gp = torch.nn.functional.pad(g_t, (0, 0, 0, pad))
+    out, new_state = _gla_chunkwise_exact(qp, kp, vp, gp, state, C)
+    return out[:, :, :L], new_state
+
+
+def gla_recurrent(q, k, v, g_t, state=None):
+    return gla_recurrent_reference(q, k, v, g_t, state)
+
+
 def gla_recurrent_reference(q, k, v, g_t, state=None):
-    """Slow decode reference (correctness only; G=1)."""
+    """Slow decode reference (G=1), with fp32 decay and persistent state."""
     B, H, L, kd = q.shape
     if (g_t.dim() == 4 and g_t.shape[-1] > 1):
         raise NotImplementedError("recurrent reference implemented for G=1 only")
-    g = (g_t[..., 0] if g_t.dim() == 4 else g_t).transpose(1, 2)
+    g = (g_t[..., 0] if g_t.dim() == 4 else g_t).transpose(1, 2).float()
+    # exp(g) near one must never pass through bf16: that would erase slow
+    # decay. Promote a chunkwise-prefill state once and keep subsequent
+    # updates in fp32; this cannot recover precision lost during prefill.
+    output_dtype = q.dtype
+    q, k, v = q.float(), k.float(), v.float()
     if state is None:
-        state = torch.zeros(B, H, kd, v.shape[-1], device=q.device, dtype=q.dtype)
+        state = torch.zeros(B, H, kd, v.shape[-1], device=q.device, dtype=torch.float32)
+    else:
+        state = state.float()
     outs = []
     for t in range(L):
-        state = torch.exp(g[:, :, t]).to(q.dtype)[..., None, None] * state + \
+        state = torch.exp(g[:, :, t])[..., None, None] * state + \
             k[:, :, t, :].unsqueeze(-1) * v[:, :, t, :].unsqueeze(-2)
         outs.append(torch.sum(q[:, :, t, :].unsqueeze(-1) * state, dim=-2))
-    return torch.stack(outs, dim=2), state
+    return torch.stack(outs, dim=2).to(output_dtype), state
 
 
 def count_params(d_model=1408, n_heads=22, n_layers=20, rank=8, groups=1):

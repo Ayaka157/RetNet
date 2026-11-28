@@ -21,6 +21,7 @@ from pathlib import Path
 import torch.distributed as dist
 
 import torch
+from torch.utils.data import DataLoader
 from transformers import TrainingArguments, Trainer, TrainerCallback
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +29,7 @@ sys.path.insert(0, str(ROOT))
 
 from retnet_hf import (  # noqa: E402
     ChatDataCollator,
+    ObjectiveBalancedBatchSampler,
     PackedChatDataset,
     RetNetForCausalLM,
     StagePackedDataset,
@@ -86,6 +88,30 @@ class CompileSafeTrainer(Trainer):
                   f"（含 gamma）", flush=True)
         return kept
 
+    def get_train_dataloader(self):
+        """Use the opt-in per-rank mixed-objective sampler when configured."""
+        batch_size = getattr(self, "_objective_balanced_batch_size", None)
+        if batch_size is None:
+            return super().get_train_dataloader()
+        if self.train_dataset is None:
+            raise ValueError("balanced objective training requires a train dataset")
+        if getattr(self.accelerator, "split_batches", False):
+            raise ValueError("balanced objective batches require accelerator.split_batches=False")
+        world = dist.get_world_size() if dist.is_available() and dist.is_initialized() else 1
+        sampler = ObjectiveBalancedBatchSampler(
+            self.train_dataset, batch_size, world_size=world,
+            seed=int(self.args.seed))
+        collator = self._get_collator_with_removed_columns(self.data_collator, description="training")
+        loader = DataLoader(
+            self.train_dataset,
+            batch_sampler=sampler,
+            collate_fn=collator,
+            num_workers=self.args.dataloader_num_workers,
+            pin_memory=self.args.dataloader_pin_memory,
+            persistent_workers=(self.args.dataloader_num_workers > 0),
+        )
+        return self.accelerator.prepare(loader)
+
     def save_model(self, output_dir=None, _internal_call=False):
         inner = getattr(self.model, "_orig_mod", None)
         if inner is None:
@@ -109,11 +135,10 @@ class CompileSafeTrainer(Trainer):
         if groups is None:
             return super().create_optimizer()
         if self.optimizer is None:
-            from transformers.optimization import get_optimizer_cls_and_kwargs
-            try:
-                opt_cls, opt_kwargs = get_optimizer_cls_and_kwargs(self.args, self.model)
-            except TypeError:                                       # pragma: no cover
-                opt_cls, opt_kwargs = get_optimizer_cls_and_kwargs(self.args)
+            # transformers 4.57 exposes this on Trainer; it is no longer importable from
+            # transformers.optimization. Use the bound method so the GLA path follows the same
+            # optimizer resolution as the ordinary Trainer path.
+            opt_cls, opt_kwargs = self.get_optimizer_cls_and_kwargs(self.args, self.model)
             self.optimizer = opt_cls(groups, **opt_kwargs)
         return self.optimizer
 
@@ -327,10 +352,21 @@ class PreSpendLRCheck(TrainerCallback):
         eff = apply_lr_abs(self.trainer.optimizer, plan_lr)
         core_env, gate_env = core_lr_from_env(), gate_lr_from_env()
         core_exp = plan_lr if core_env is None else float(core_env)
-        print(f"[pre-spend] step {step}: plan_lr={plan_lr:.3e} core={eff[0]:.3e} "
-              f"gate={eff[1]:.3e} (expected core={core_exp:.3e} gate={gate_env:.3e})", flush=True)
-        assert abs(eff[0] - core_exp) < 1e-12 and abs(eff[1] - gate_env) < 1e-12, (
-            f"[pre-spend] step {step} effective LRs {eff} != expected [{core_exp}, {gate_env}]")
+        core_groups = [g for g in self.trainer.optimizer.param_groups
+                       if str(g.get("gla_role", "")).startswith("core")]
+        gate_groups = [g for g in self.trainer.optimizer.param_groups
+                       if g.get("gla_role") == "gate"]
+        assert core_groups and gate_groups, (
+            f"[pre-spend] missing GLA groups: roles="
+            f"{[g.get('gla_role') for g in self.trainer.optimizer.param_groups]}")
+        print(f"[pre-spend] step {step}: plan_lr={plan_lr:.3e} "
+              f"core={[g['lr'] for g in core_groups]} gate={[g['lr'] for g in gate_groups]} "
+              f"(expected core={core_exp:.3e} gate={gate_env:.3e})", flush=True)
+        assert all(abs(g["lr"] - core_exp) < 1e-12 for g in core_groups) and \
+               all(abs(g["lr"] - gate_env) < 1e-12 for g in gate_groups), (
+            f"[pre-spend] step {step} effective LRs "
+            f"core={[g['lr'] for g in core_groups]} gate={[g['lr'] for g in gate_groups]} "
+            f"!= expected core={core_exp} gate={gate_env}")
 
 
 def _slab_specs() -> list[tuple[str, int, int]]:
@@ -601,7 +637,34 @@ def main():
     ap.add_argument("--ddp_find_unused_parameters", action="store_true",
                     help="多卡 DDP 时允许存在未被使用的参数。本模型的 growth 张量里有一批"
                          "gamma=0 的仿射项，先试默认 False；报 unused parameter 时加这个开关")
+    ap.add_argument("--freeze_gamma", action="store_true",
+                    help="冻结全部 per-head msr.gamma（requires_grad=False，优化器不再更新）。"
+                         "用于 retrieval 阶段：校准后的 16k 衰减必须在训练中保持住，"
+                         "否则 plain-LM 梯度会把它压回短记忆（见 ANALYSIS §6.2）。")
+    ap.add_argument("--gla_core_dtype", choices=("bf16", "fp32"), default="bf16",
+                    help="GLA core parameter storage dtype. Default bf16 preserves existing runs; "
+                         "fp32 keeps optimizer updates representable while Trainer autocasts compute.")
+    ap.add_argument("--objective_loss_weights", default=None,
+                    help='JSON object, e.g. \'{"dialogue":0.5,"memory":0.3,"lm":0.2}\'; opt-in')
+    ap.add_argument("--objective_balanced_batch", action="store_true",
+                    help="mix equal row counts for dialogue/memory/LM on each rank and update")
     args = ap.parse_args()
+
+    objective_weights = None
+    if args.objective_loss_weights is not None:
+        try:
+            objective_weights = json.loads(args.objective_loss_weights)
+            from retnet_hf.objective_loss import validate_objective_weights
+            objective_weights = validate_objective_weights(objective_weights)
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise SystemExit(f"--objective_loss_weights is invalid: {exc}") from exc
+    if args.objective_balanced_batch and objective_weights is None:
+        raise SystemExit("--objective_balanced_batch requires --objective_loss_weights")
+    if objective_weights is not None and args.grad_accum != 1:
+        raise SystemExit("opt-in objective loss currently requires --grad_accum 1; "
+                         "each balanced forward must equal one optimizer update")
+    if args.objective_balanced_batch and args.plan:
+        raise SystemExit("balanced objective batches currently require a single packed data_dir, not --plan")
 
     model_dir = Path(args.model_dir)
     plan_obj = None
@@ -619,7 +682,7 @@ def main():
         # 计划模式下 data_dir 只为兼容旧代码路径；用第一段
         data_dir = plan_obj.stages[0].resolved_dir()
 
-    # ---- P8.2: GLA-S model dirs load core bf16 + exact fp32 gates; repair dirs load unchanged ----
+    # ---- P8.2: GLA-S core storage is opt-in; exact fp32 gates are always retained ----
     gla_rank = 0
     _cfg_path = model_dir / "config.json"
     if _cfg_path.exists():
@@ -629,27 +692,53 @@ def main():
             gla_rank = 0
     if gla_rank > 0:
         from retnet_hf import gla_train_patch as _gtp
-        model = RetNetForCausalLM.from_pretrained(str(model_dir), dtype=torch.bfloat16)
-        _gtp.reload_gates_fp32(model, str(model_dir))
+        core_dtype = torch.float32 if args.gla_core_dtype == "fp32" else torch.bfloat16
+        model = _gtp.load_model_for_gla(str(model_dir), dtype=core_dtype)
         n_gate = _gtp.assert_gates_fp32(model)
-        assert next(model.parameters()).dtype == torch.bfloat16, \
-            "GLA core must be bf16 after from_pretrained(..., dtype=torch.bfloat16)"
+        assert next(model.parameters()).dtype == core_dtype, \
+            f"GLA core storage must be {args.gla_core_dtype}"
         first_gate = _gtp.gates_of(model)[0]
         assert next(first_gate.parameters()).dtype == torch.float32, \
             "GLA gates must stay fp32 on the training path"
-        print(f"[gla] rank={gla_rank} gate params={n_gate:,} fp32, core bf16", flush=True)
+        print(f"[gla] rank={gla_rank} gate params={n_gate:,} fp32, "
+              f"core storage={args.gla_core_dtype}; compute autocast follows --precision", flush=True)
     else:
+        if args.gla_core_dtype != "bf16":
+            raise SystemExit("--gla_core_dtype applies only to GLA-S checkpoints (gla_rank > 0)")
         model = RetNetForCausalLM.from_pretrained(str(model_dir))
     model.config.mode = args.mode
     model.config.chunk_size = args.chunk_size
+    if objective_weights is not None:
+        model.config.objective_loss_weights = objective_weights
+        print(f"[objective] independently normalized weights={objective_weights}", flush=True)
     from retnet_hf.modeling_retnet import FAST_CHUNKWISE
     print(f"chunkwise kernel: {'batched (FAST_CHUNKWISE=1)' if FAST_CHUNKWISE else 'reference loop'}"
           f"  ·  chunk_size={args.chunk_size}", flush=True)
-    torch.backends.cuda.matmul.allow_tf32 = True
-    torch.backends.cudnn.allow_tf32 = True
+    # The accepted numeric reference for the opt-in objective path uses TF32
+    # disabled; retain the legacy default for runs without objective weights.
+    allow_tf32 = objective_weights is None
+    torch.backends.cuda.matmul.allow_tf32 = allow_tf32
+    torch.backends.cudnn.allow_tf32 = allow_tf32
+    print(f"[tf32] cuda.matmul.allow_tf32={torch.backends.cuda.matmul.allow_tf32} "
+          f"cudnn.allow_tf32={torch.backends.cudnn.allow_tf32}", flush=True)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"loaded model from {model_dir} (params={n_params / 1e6:.2f}M)", flush=True)
     _preflight(model, args)
+
+    # ---- gamma freeze for retrieval SFT (2026-11 post-training) -------------------------
+    # v21.2 showed the plain-LM gradient shortens every calibrated head (19/19 down, max half-life
+    # 1,649).  Freeze gamma before the Trainer builds optimizer groups; the gate evaluator then
+    # checks that the 16k decay is still present in the export.
+    if getattr(args, "freeze_gamma", False):
+        frozen = 0
+        for nm, p in model.named_parameters():
+            if nm.endswith("msr.gamma"):
+                p.requires_grad_(False)
+                frozen += p.numel()
+        if frozen == 0:
+            raise SystemExit("[gamma] --freeze_gamma requested but no msr.gamma parameters found")
+        print(f"[gamma] frozen {frozen} per-head decay parameters (requires_grad=False); "
+              f"they are excluded from the optimizer", flush=True)
 
     # ---- P6b freeze fallback (execution hotfix 2026-10-27): L18/19 768:1024 gates ----
     # Env-gated so the default run is unchanged. Must run BEFORE the Trainer builds the
@@ -706,7 +795,7 @@ def main():
         max_grad_norm=args.max_grad_norm,
         bf16=(args.precision == "bf16"),
         fp16=(args.precision == "fp16"),   # fp32: 两者皆 False = 全精度 fp32 训练
-        logging_steps=20,
+        logging_steps=(1 if objective_weights is not None else 20),
         eval_strategy="steps",
         eval_steps=args.eval_steps,
         save_strategy="steps",
@@ -761,6 +850,10 @@ def main():
         eval_dataset=val_ds,
         data_collator=collator,
     )
+    if args.objective_balanced_batch:
+        trainer._objective_balanced_batch_size = args.batch_size
+        print("[objective] equal dialogue/memory/LM row counts per rank; grad_accum=1",
+              flush=True)
     # 1 维参数（含 msr.gamma）是否免 weight decay —— 见 get_decay_parameter_names 的注释
     trainer._no_decay_1d = bool(getattr(args, "no_decay_1d", False))
     if trainer._no_decay_1d:
