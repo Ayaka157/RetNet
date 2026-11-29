@@ -1,0 +1,82 @@
+%=======================================================================
+% SWA-RetNet-v2 (513M) 与「汐 / Tide」技术报告 -- 中文版
+% 在 docs/latex/zh/ 下用 XeLaTeX 编译两遍。
+%=======================================================================
+\documentclass[11pt,openany]{ctexart}
+
+\input{../preamble-common.tex}
+
+\setCJKmainfont{SimSun}[BoldFont=SimHei,ItalicFont=KaiTi]
+\setCJKsansfont{Microsoft YaHei}
+\setCJKmonofont{FangSong}
+\setmonofont{Consolas}[Scale=0.86]
+
+\renewcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\renewcommand{\file}[1]{\texttt{\small\detokenize{#1}}}
+\renewenvironment{reporttable}[1]
+  {\begin{center}\begin{minipage}{\linewidth}\centering\small\captionof{table}{#1}}
+  {\end{minipage}\end{center}}
+
+\hypersetup{
+  pdftitle  = {SWA-RetNet-v2 (513M) 与「汐 / Tide」技术报告},
+  pdfauthor = {RetNet 项目组},
+  pdfsubject= {混合门控 Delta 保留网络 / 局部滑动窗口注意力 / 双语 SFT / 可控思考},
+  pdfkeywords={SWA-RetNet-v2, Tide, 汐, RetNet, Delta-Retention, 滑动窗口注意力, O(1) 显存, 思考模式},
+}
+
+\fancyhead[L]{\small\itshape SWA-RetNet-v2 (513M) 与「汐 / Tide」技术报告}
+\fancyhead[R]{\small\thepage}
+\fancyfoot[C]{}
+
+\begin{document}
+
+\thispagestyle{empty}
+\begin{center}
+\vspace*{1.8cm}
+
+{\LARGE\bfseries SWA-RetNet-v2 (513M) 与「汐 / Tide」}
+
+\vspace{0.45cm}
+
+{\large\bfseries 严格 $O(1)$ 显存下的混合 Delta-Retention 从零预训练、\\
+后训练缺陷诊断与五档可控双语思考技术报告}
+
+\vspace{0.85cm}
+
+{\small 技术报告（v4 / 主线发布版）}
+
+{\normalsize RetNet 项目组}
+
+\vspace{0.2cm}
+
+{\small\itshape 2026-11-29}
+
+\vspace{1.0cm}
+
+{\small\textbf{表 1.} 发布摘要}
+
+\vspace{0.3em}
+
+\begin{minipage}{0.95\textwidth}
+\centering\small
+\begin{tabular}{@{}rl@{}}
+\toprule
+架构 & 513{,}081{,}852 参数；24 层（19 层门控 Delta-Retention + 5 层 SWA $W{=}512$） \\
+词表 & 32{,}768 中英双语 BPE（共享词嵌入，占总参数 8.17\%） \\
+预训练 & 5.45B 去重双语 token（2k WSD 平台期 $\rightarrow$ 4k 余弦退火）；4k 验证 CE \textbf{2.6035} \\
+SFT v3（汐） & 132{,}919 样本（97.10M 监督 + 30.80M 掩码）；5{,}600 步；dialogue CE \textbf{1.7677} \\
+上下文与 $O(1)$ & 4k $\Delta_{\text{marginal}}$ 英文 \textbf{+0.0565} / 中文 \textbf{+0.0254}；常驻解码缓存 \textbf{14.79 MiB} \\
+公开产物 & \code{Ayaka157/SWA-RetNet-v2-0.5B-Tide} 与 \code{SWA-RetNet-v2-0.5B-Base} \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\vfill
+
+{\small\itshape 本 PDF 为中文版（ZH-CN）；英文版为 EN-US PDF。}
+\end{center}
+
+\clearpage
+\input{../reports/tide_v3/zh_body.tex}
+
+\end{document}

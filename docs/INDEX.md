@@ -15,6 +15,7 @@ Authority: [`../CANONICAL.md`](../CANONICAL.md) · versions: [`../VERSIONS.md`](
 | Serving, dual-model switching, accounts & tunnel | [`DEPLOY.md`](DEPLOY.md) · [`../serve/README.md`](../serve/README.md) |
 | Legacy v21 architecture, training stack & failure analysis | [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`ANALYSIS.md`](ANALYSIS.md) · [`ANALYSIS.zh-CN.md`](ANALYSIS.zh-CN.md) |
 | Operations, commands & directory ownership | [`../RUNBOOK.md`](../RUNBOOK.md) · [`DIRECTORY_MAP.md`](DIRECTORY_MAP.md) · [`../FEATURES.md`](../FEATURES.md) |
+| **Tide / SWA-RetNet-v2 technical reports (PDF)** | [`EN-US PDF`](papers/SWA-RetNet-v2-Tide-Technical-Report-EN-US.pdf) · [`ZH-CN PDF`](papers/SWA-RetNet-v2-Tide-Technical-Report-ZH-CN.pdf) |
 | Legacy v21 technical reports (PDF) | [`EN-US PDF`](papers/RetNet-Long-Context-Technical-Report-EN-US.pdf) · [`ZH-CN PDF`](papers/RetNet-Long-Context-Technical-Report-ZH-CN.pdf) |
 | Next steps and non-goals | [`../ROADMAP.md`](../ROADMAP.md) |
 

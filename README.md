@@ -12,7 +12,10 @@ The current mainline is **SWA-RetNet-v2 (513M, 4k context)** and its bilingual c
   [v21.3-chat](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.3-chat) ·
   [v21.1](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.1) ·
   [v21.2 (16k)](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.2)
-- **Technical reports (v21 era, bilingual):**
+- **Technical reports (SWA-RetNet-v2 & Tide, bilingual):**
+  [English PDF](docs/papers/SWA-RetNet-v2-Tide-Technical-Report-EN-US.pdf) ·
+  [中文 PDF](docs/papers/SWA-RetNet-v2-Tide-Technical-Report-ZH-CN.pdf)
+- **Technical reports (legacy v21 era, bilingual):**
   [English PDF](docs/papers/RetNet-Long-Context-Technical-Report-EN-US.pdf) ·
   [中文 PDF](docs/papers/RetNet-Long-Context-Technical-Report-ZH-CN.pdf)
 
@@ -42,7 +45,7 @@ memory       strict O(1) recurrent state + W=512 local ring buffer (no global KV
 
 Honest caveats at 0.5B scale:
 - Multi-step arithmetic and obscure technical derivations remain unreliable without external tools. Tide is trained to admit uncertainty rather than bluff textbook answers, while still keeping playful riffing when explicitly flagged.
-- Synthetic exact-digit needle extraction beyond `W=512` remains low on raw completion templates; semantic multi-turn fact updates across 1k–2.5k tokens work reliably (`14/14` on the structured update/correction suite, `Δ_marginal = +0.0565` at 4k).
+- Synthetic exact-digit needle extraction beyond `W=512` remains at chance on raw completion templates; semantic multi-turn updates work across 1k–2.5k tokens (SFT v2 scored `14/14` on the structured update suite; Tide SFT v3 scores `9/14` overall while preserving `2/2` deep 2.5k updates, `1/1` role correction, `1/1` abstention, and `Δ_marginal = +0.0565` at 4k).
 
 ### Legacy line — v21 scalar RetNet (2026-10 / 2026-11)
 

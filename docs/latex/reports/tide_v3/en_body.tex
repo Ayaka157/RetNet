@@ -1,0 +1,701 @@
+% =====================================================================
+% SWA-RetNet-v2 (513M) and Tide (SFT v3) Technical Report -- English body
+% =====================================================================
+
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+This report documents the design, from-scratch pretraining, post-training evolution, evaluation, and
+local deployment of \textbf{SWA-RetNet-v2} (513{,}081{,}852 parameters) and its bilingual chat
+release \textbf{Tide} (Chinese: 汐, SFT v3). Earlier work on the project's legacy scalar RetNet
+lineage (\code{v21.1}--\code{v21.3-chat}, 504M parameters) showed that additive-only scalar
+retention struggles with fact overwrites, suffers decay collapse during long-context adaptation,
+and exhibits severe multi-turn drift under a 20k vocabulary. Rather than continuing to patch the
+legacy checkpoint, we redesigned the backbone from scratch around two architectural primitives
+while preserving strict \textbf{$O(1)$ inference memory} (zero global KV cache): 19 layers of
+\textbf{Multi-Scale Gated Delta-Retention} (erase-and-overwrite recurrence with FP32 input-dependent
+decay $\alpha_t$ and update gate $\beta_t$, L2-normalized Q/K, and causal depthwise
+\code{Conv1d}) interleaved with 5 layers of \textbf{Local Sliding-Window GQA Attention}
+($W{=}512$, \code{kv_heads}=2) at every fifth block. The total incremental decode cache is fixed at
+\textbf{14.79 MiB} per sequence regardless of context length.
+
+Trained from random initialization on 5.45B unique bilingual tokens across a 2k Warmup-Stable-Decay
+(WSD) plateau (4.72B tokens, 2k val CE \textbf{2.7649}) and a 4k cosine annealing stage (0.73B
+tokens, 4k val CE \textbf{2.6035}, $-$0.1614 nat drop), the base checkpoint maintains a slowest head
+half-life above 13k tokens with zero decay collapse. An initial two-stage SFT (\code{SFT v2},
+\code{stage2_final}) achieved \textbf{14/14} on a synthetic multi-turn fact-update and chat suite
+(vs.\ \textbf{4/14} for legacy \code{v21.3-chat}), but manual inspection exposed short-turn Chinese
+echo caused by supervising recycled distractor turns, English safety/age noise, weak identity, and
+inactive reasoning tags. \textbf{Tide (SFT v3)} retrains cleanly from the preserved 4k base for
+5{,}600 steps on 132{,}919 bilingual rows (97.10M supervised tokens plus 30.80M strictly masked
+filler/context tokens, 16{,}370 balanced open-domain CoT trajectories), activating five explicit
+thinking modes (\code{off}, \code{auto}, \code{low}, \code{medium}, \code{high}) via reserved
+tokens \code{8:<|think|>} and \code{9:<|/think|>}. On held-out validation, Tide reduces dialogue CE
+from 1.9534 to \textbf{1.7677} ($-$0.186 nat vs.\ SFT v2) with only \textbf{+0.032 nat} LM replay
+drift, maintains positive beyond-SWA 4k two-arm context gain (EN \textbf{+0.0565}, ZH
+\textbf{+0.0254}), eliminates short-turn predicate-switch repetition (6/6), and serves locally on a
+single RTX 3070 at 18--20 tok/s within 2.02 GiB peak VRAM at 4k. We also report all negative
+findings and trade-offs explicitly, including Tide's \textbf{9/14} score on the synthetic SFT-v2
+template suite (down from 14/14 due to 12$\times$ lower synthetic memory token share), chance raw-LM
+five-digit needle recall, and 0.5B arithmetic limits under long chains of thought.
+
+\clearpage
+\renewcommand{\contentsname}{Contents}
+\tableofcontents
+\clearpage
+
+\section{Introduction}
+
+The previous technical report in this repository (Technical Report v3, 2026-11-13) documented five
+failed attempts to turn the legacy 504M scalar RetNet checkpoint (\code{v21.3-chat}) into an
+effective long-context conversational model. Three root causes prevented further progress on that
+lineage:
+
+\begin{enumerate}
+\item \textbf{Additive-only recurrent state:} Scalar retention updates $S_t = \gamma S_{t-1} + k_t
+v_t^{\top}$ can only add new associations and rely on exponential decay to forget old ones. When a
+user updates a fact (e.g., changing a travel city or correcting a character role), the old key--value
+pair interferes with the new write until it decays out of memory.
+\item \textbf{Decay collapse and precision drift:} Unconstrained scalar $\gamma$ optimization during
+long-context continuation relaxed $\gamma_{\max}$ from 0.99995 to 0.99958 (half-life 1{,}649 tokens),
+while legacy BF16/8-bit optimizer states introduced sub-ULP rounding and dead parameter slabs.
+\item \textbf{Tokenizer and SFT legacy debt:} A 20k vocabulary fragmented Chinese text, and
+multi-round patching over \code{v21.1-chat} left DeepSeek identity contamination, empty greetings,
+and a narrow 2k operational ceiling.
+\end{enumerate}
+
+Rather than spending additional compute patching \code{v21}, we designed and trained a new 513M
+model family from scratch: \textbf{SWA-RetNet-v2}, paired with its bilingual chat checkpoint
+\textbf{Tide} (Chinese name: 汐, SFT v3). The engineering objective was constrained by real hardware:
+all cloud training had to fit inside a fixed multi-session budget on 2$\times$ RTX PRO 6000 GPUs
+(16.72 CNY/h) while keeping an untouched emergency reserve, and the resulting 4k-context model had
+to run comfortably on a single local 8 GB RTX 3070 alongside the legacy \code{v21.3-chat} baseline
+for side-by-side comparison.
+
+This report records the complete end-to-end engineering ledger of SWA-RetNet-v2 and Tide: the hybrid
+Delta-Retention + Local SWA architecture (Section~\ref{sec:arch}), pretraining dynamics across 2k
+WSD Stable and 4k Decay stages (Section~\ref{sec:pretrain}), the post-training failure audit that
+motivated SFT v3 and Tide's 5-mode thinking design (Section~\ref{sec:sft}), quantitative context,
+memory, behavioral, and $O(1)$ scaling evaluations (Section~\ref{sec:eval}), the local serving
+stack and compute budget (Section~\ref{sec:serve}), and an explicit accounting of remaining
+limitations (Section~\ref{sec:limits}).
+
+\section{Architecture: SWA-RetNet-v2 (513M)}
+\label{sec:arch}
+
+\subsection{Design Rationale and Layer Topology}
+
+SWA-RetNet-v2 (\file{retnet_hf/modeling_retnet_v2.py}) combines two complementary sequence mixers
+in a 24-layer, $d_{\text{model}}{=}1280$ backbone so that long-range associative updates and exact
+local token comparison are handled by specialized mechanisms while keeping inference memory strictly
+$O(1)$:
+
+\begin{itemize}
+\item \textbf{19 Multi-Scale Gated Delta-Retention layers (79.2\%):} Placed at all layer indices
+except $\{4, 9, 14, 19, 23\}$. Each layer maintains a fixed per-head matrix state
+$S_t \in \mathbb{R}^{128 \times 128}$ across 10 heads, updated via a data-dependent erase-and-write
+delta rule initialized with RetNet's geometric multi-scale decay spectrum.
+\item \textbf{5 Local Sliding-Window GQA Attention layers (20.8\%):} Placed every fifth block at
+indices $\{4, 9, 14, 19, 23\}$, ending the stack on SWA. Each layer uses 10 query heads, 2 KV heads
+(5:1 GQA), $d_{\text{head}}{=}128$, QK-RMSNorm, RoPE ($\theta{=}100{,}000$), and a strict causal
+window $W{=}512$. During training, SWA executes via compiled PyTorch \code{FlexAttention}
+($64\times 64$ block mask); during decoding, it uses a fixed $W{=}512$ ring buffer.
+\item \textbf{Modernized FFN and normalization:} Pre-RMSNorm ($\epsilon{=}10^{-6}$), SwiGLU FFN
+with $d_{\text{ffn}}{=}3200$ ($2.5\times d_{\text{model}}$, hardware-aligned to 128), tied
+input/output embeddings over a 32{,}768 bilingual BPE vocabulary, zero pretraining dropout, and
+GPT-2/LLaMA residual output scaling $0.02/\sqrt{2L}$.
+\end{itemize}
+
+Table~\ref{tab:arch} compares SWA-RetNet-v2 against the legacy \code{v21} baseline, and
+Table~\ref{tab:params} gives the exact verified parameter count of \code{RetNetV2ForCausalLM}.
+
+\begin{reporttable}{Architectural comparison between legacy v21 and SWA-RetNet-v2.}
+\label{tab:arch}
+\begin{tabular}{@{}p{2.9cm}p{5.1cm}p{6.5cm}@{}}
+\toprule
+\textbf{Component} & \textbf{Legacy v21 (504.2M)} & \textbf{SWA-RetNet-v2 (513.1M)} \\
+\midrule
+Sequence mixer & 20 scalar RetNet / GLA-S layers & 19 Gated Delta-Retention + 5 Local SWA ($W{=}512$) \\
+Local induction & None & Depthwise causal \code{Conv1d} ($k{=}4$) + SiLU on Q/K/V \\
+Head geometry & 22 heads, $d_k{=}64$, $d_v{=}128$, $d{=}1408$ & 10 heads, $d_k{=}128$, $d_v{=}128$, $d{=}1280$, $H_{\text{kv}}{=}2$ \\
+Decay / update & Static $\gamma$ or scalar GLA-S & FP32 $\alpha_t \in (0,1)$ (RetNet init) + $\beta_t \in (0,2)$ \\
+Stabilization & LayerNorm + legacy \code{growth_ln} & Pre-RMSNorm, L2 Q/K (Delta), QK-RMSNorm + RoPE (SWA) \\
+FFN & GELU ($2\times d$, non-gated) & SwiGLU ($d_{\text{ffn}}{=}3200$, $2.5\times d$) \\
+Tokenizer & 20{,}000 BPE & 32{,}768 bilingual ZH+EN BPE (tied embeddings) \\
+Precision & BF16 / 8-bit AdamW, \code{dropout=0.1} & FP32 master AdamW + BF16 autocast, FP32 gates/state \\
+Context window & 2{,}048 (8k/16k experimental) & 4{,}096 native (WSD 2k $\rightarrow$ 4k) \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\begin{reporttable}{Exact parameter breakdown of \code{RetNetV2ForCausalLM} (verified on instantiation).}
+\label{tab:params}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Module Group} & \textbf{Parameters} & \textbf{Share (\%)} \\
+\midrule
+Tied token embeddings (\code{vocab=32768}, $d{=}1280$) & 41{,}943{,}040 & 8.17 \\
+Multi-Scale Gated Delta-Retention mixers (19 layers) & 156{,}502{,}012 & 30.50 \\
+Local SWA GQA mixers (5 layers, \code{kv_heads=2}) & 19{,}662{,}080 & 3.83 \\
+SwiGLU FFN blocks (24 layers, $d_{\text{ffn}}{=}3200$) & 294{,}912{,}000 & 57.48 \\
+Layer \& final RMSNorms & 62{,}720 & 0.01 \\
+\midrule
+\textbf{Total} & \textbf{513{,}081{,}852} & \textbf{100.00} \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\subsection{Multi-Scale Gated Delta-Retention Formulation}
+
+For each Delta-Retention layer, a single fused projection \code{qkvg_proj} produces $(q, k, v, g_{\text{out}})$,
+followed by depthwise causal \code{Conv1d} ($k{=}4$) with SiLU on $(q, k, v)$ and L2 normalization
+$\hat{q}_t = q_t / \|q_t\|_2$, $\hat{k}_t = k_t / \|k_t\|_2$. For each head $h \in \{0,\dots,9\}$,
+input-dependent log-decay $g_{t,h} \le 0$ ($\alpha_{t,h} = e^{g_{t,h}} \in (0, 1)$) is bias-initialized
+to RetNet's multi-scale schedule $\gamma_h = 1 - 2^{-5-h}$ so heads span fast local decay to
+10k+-token retention from step 0, and update rate $\beta_{t,h} = 2\sigma(z_{\beta,t,h}) \in (0, 2)$
+allows both soft erasure ($\beta \in (0,1]$) and negative-eigenvalue state flipping ($\beta \in (1,2)$).
+All gate and state arithmetic runs in FP32:
+\begin{equation}
+S_t = \alpha_t S_{t-1} + \beta_t \hat{k}_t \left(v_t^{\top} - \alpha_t \hat{k}_t^{\top} S_{t-1}\right),
+\qquad
+o_t^{\top} = \hat{q}_t^{\top} S_t .
+\end{equation}
+The subtracted term $\alpha_t \beta_t \hat{k}_t (\hat{k}_t^{\top} S_{t-1})$ projects out the stale
+value currently stored along key $\hat{k}_t$ before writing $v_t$, directly fixing the
+additive-interference bottleneck of scalar RetNet. Layer outputs pass through a gated per-head
+RMSNorm modulated by $\mathrm{SiLU}(g_{\text{out}})$.
+
+During parallel training, \file{retnet_hf/delta_kernel.py} and the Linux CUDA \code{fla} Triton
+backend (\code{chunk_gated_delta_rule}) share the exact same $C{=}64$ WY chunkwise formulation:
+\begin{equation}
+M_{i,j} = \beta_i e^{G_i - G_j} (\hat{k}_i^{\top} \hat{k}_j)\,\mathbf{1}_{i>j},
+\quad
+U = (I + M)^{-1}(\beta \odot V),
+\quad
+W = (I + M)^{-1}(\beta \odot e^{G} \odot \hat{K}),
+\end{equation}
+with $V_{\text{new}} = U - W S_{\text{prev}}$ and inter-chunk transition
+$S_{\text{next}} = e^{G_{\text{last}}} S_{\text{prev}} + (e^{G_{\text{last}} - G} \odot \hat{K})^{\top} V_{\text{new}}$.
+Unit tests (\file{tests/test_retnet_v2.py}) verify forward, backward, and step-by-step recurrent
+parity between the pure-PyTorch reference and incremental cache paths across arbitrary chunk
+boundaries.
+
+\subsection{Strict $O(1)$ Inference Cache Geometry}
+
+SWA-RetNet-v2 maintains zero global KV cache. For batch size $B{=}1$, the entire recurrent state
+stored in \code{LayerCache} across all 24 layers is independent of sequence length $L$:
+\begin{itemize}
+\item \textbf{19 Delta-Retention states (FP32):} $19 \times 10 \times 128 \times 128 \times 4\text{ B} = 12{,}451{,}840\text{ B}$ (11.875 MiB).
+\item \textbf{19 ShortConv1d ring buffers (BF16, $k{-}1{=}3$):} $19 \times 3 \times 1280 \times 3 \times 2\text{ B} = 437{,}760\text{ B}$ (0.417 MiB).
+\item \textbf{5 Local SWA KV ring buffers (BF16, $W{=}512$, $H_{\text{kv}}{=}2$):} $5 \times 2 \times 2 \times 512 \times 128 \times 2\text{ B} = 2{,}621{,}440\text{ B}$ (2.500 MiB).
+\end{itemize}
+Summing these three terms gives a constant \textbf{15{,}511{,}040 bytes (14.79 MiB)} per sequence at
+512, 4{,}096, or any longer streaming length.
+
+\subsection{Bilingual 32k Tokenizer and Control Tokens}
+
+We trained a fresh byte-level 32{,}768-token bilingual ZH+EN BPE tokenizer
+(\code{tokenizer_32k.json}, SHA-256 \code{7e304040...}) reserving IDs \code{0..9} as atomic special
+tokens: \code{0:<|pad|>}, \code{1:<|bos|>}, \code{2:<|eos|>}, \code{3:<|im_start|>},
+\code{4:<|im_end|>}, \code{5:<|system|>}, \code{6:<|user|>}, \code{7:<|assistant|>},
+\code{8:<|think|>}, and \code{9:<|/think|>}. Making \code{<|think|>} and \code{<|/think|>}
+dedicated single tokens enables zero-overhead logit masking in \code{off} mode and exact state
+tracking for runtime thinking-budget enforcement.
+
+\section{Pretraining: Gate 0 Ablation, 2k WSD Plateau, and 4k Annealing}
+\label{sec:pretrain}
+
+\subsection{Gate 0 Local Architecture Ablation}
+
+Before spending cloud GPU compute, we ran local 4-layer ablations via
+\file{scripts/retnet_v2/ablation_gate0.py}, comparing four mixers—vanilla scalar RetNet, scalar GLA-S, pure Gated Delta-Retention, and
+\code{swa_retnet}—on synthetic Overwrite-MQAR (multi-query associative recall with fact overwrites
+beyond the local SWA window) and condition-to-choice selection. Under the 600-step Gate 0
+convergence run (\code{seq=128}, $W{=}32$), \code{swa_retnet} reached loss \textbf{0.459}, MQAR
+\textbf{99.7\%}, and overwrite accuracy \textbf{100.0\%}, decisively separating from legacy
+\code{retnet_vanilla} (loss 1.498, MQAR 37.4\%, overwrite 49.5\%) and \code{gla_s} (loss 2.434,
+MQAR 1.7\%, overwrite 1.4\%). In an earlier short diagnostic logged at
+\file{logs/retnet_v2/gate0_ablation.json}, all four models were still near initialization on the
+harder combined task, confirming that clean separation emerges once the delta write--erase pathway
+converges.
+
+\subsection{Pretraining Corpus and WSD Schedule}
+
+Pretraining used a deduplicated bilingual corpus tokenized into 100M-token shards across four
+domains: English educational web text (\code{en_edu}, 42\%, 3.20B available), Chinese educational
+text (\code{zh_edu}, 24\%, 1.80B), high-quality Chinese (\code{zh_hq} from \code{BAAI/CCI3-HQ},
+20\%, 1.52B), and mathematical text (\code{math} from \code{HuggingFaceTB/finemath}, 14\%, 1.06B),
+totaling 7.58B tokenized tokens with 10M disjoint validation tokens (4M \code{en_edu} and 2M each
+for \code{zh_edu}, \code{zh_hq}, \code{math}).
+
+Training ran in DDP on 2$\times$ RTX PRO 6000 GPUs using \file{scripts/retnet_v2/train_v2.py} with
+FP32 master AdamW, BF16 autocast, \code{fla} Triton Delta-Retention, compiled \code{FlexAttention}
+SWA, and verified \code{liger-kernel} fused cross-entropy + $z$-loss ($10^{-4}$). Global batch size
+was held constant at \textbf{262{,}144 tokens/step} across both stages:
+
+\begin{enumerate}
+\item \textbf{Stage 3A — 2k WSD Stable (step 0 $\rightarrow$ 18{,}000, 4.719B tokens, 15.41 h):}
+Linear warmup over 500 steps to peak LR $6\times 10^{-4}$, held constant at \code{seq_len=2048}.
+Median throughput was \textbf{85.8k tok/s} (62.3 GiB peak VRAM/GPU). We archived
+\code{milestone_wsd_stable_2k} with full FP32 AdamW and RNG states so future continual pretraining
+can resume without cosine-restart shock.
+\item \textbf{Stage 3B — 4k WSD Cosine Decay (step 18{,}000 $\rightarrow$ 20{,}800, +0.734B tokens, 2.40 h):}
+Context length doubled to \code{seq_len=4096} (half micro-batch, same 262k tokens/step) while
+annealing LR from $6\times 10^{-4}$ to $6\times 10^{-5}$. Throughput remained flat at
+\textbf{85.7k tok/s} (62.6 GiB VRAM/GPU), verifying linear-time scaling across the 2k$\rightarrow$4k
+transition.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../figures/tide_v3/fig-tide-pretrain.pdf}
+\caption{Pretraining dynamics of SWA-RetNet-v2 (513M) on 5.45B unique bilingual tokens. (a)~Held-out validation CE across all four domains; the 4k WSD cosine decay cuts mean CE by $-$0.1614 nat (2.7649 $\rightarrow$ 2.6035). (b)~FP32 Delta-Retention gate stability: the slowest head half-life strengthens from 11.4k to 13.3k tokens with zero collapse, contrasting sharply with legacy \code{v21.2} (1.65k collapse).}
+\label{fig:pretrain}
+\end{figure}
+
+Table~\ref{tab:pretrain} lists milestone validation cross-entropies and FP32 gate statistics.
+Unlike legacy \code{v21.2}, where unconstrained scalar $\gamma$ collapsed toward short horizons,
+SWA-RetNet-v2's slowest Delta-Retention head strengthened monotonically from $\alpha_{\max}{=}0.999939$
+(half-life 11{,}363 tokens) at step 500 to $\alpha_{\max}{=}0.999948$ (half-life 13{,}330 tokens) at
+step 20{,}800, while $\alpha_{\min}$ stayed near 0.957 and mean update rate $\bar{\beta}_t$ settled
+smoothly at 0.444.
+
+\begin{reporttable}{Pretraining held-out validation CE (nat) and Delta-Retention gate health.}
+\label{tab:pretrain}
+\begin{tabular}{@{}rrrrrrrrrr@{}}
+\toprule
+\textbf{Step} & \textbf{Tokens} & \textbf{Ctx} & \textbf{Mean} & \textbf{en\_edu} & \textbf{zh\_edu} & \textbf{zh\_hq} & \textbf{math} & $\boldsymbol{\alpha_{\max}}$ & $\boldsymbol{\bar{\beta}_t}$ \\
+\midrule
+500 & 0.131B & 2k & 4.5942 & 4.5182 & 4.9970 & 5.2590 & 3.6027 & 0.999939 & 0.4921 \\
+2{,}000 & 0.524B & 2k & 3.3741 & 3.5302 & 3.5983 & 3.7750 & 2.5928 & 0.999938 & 0.4678 \\
+6{,}000 & 1.573B & 2k & 2.9863 & 3.1882 & 3.1977 & 3.2882 & 2.2712 & 0.999938 & 0.4581 \\
+12{,}000 & 3.146B & 2k & 2.8362 & 3.0488 & 3.0528 & 3.1058 & 2.1375 & 0.999939 & 0.4512 \\
+18{,}000 & 4.719B & 2k & \textbf{2.7649} & 2.9860 & 2.9841 & 3.0142 & 2.0751 & 0.999946 & 0.4466 \\
+\midrule
+18{,}500 & 4.850B & 4k & 2.7305 & 2.9577 & 2.9553 & 2.9644 & 2.0447 & 0.999947 & 0.4447 \\
+20{,}000 & 5.243B & 4k & 2.6330 & 2.8696 & 2.8568 & 2.8397 & 1.9658 & 0.999948 & 0.4437 \\
+20{,}800 & 5.453B & 4k & \textbf{2.6035} & 2.8440 & 2.8303 & 2.8007 & 1.9390 & 0.999948 & 0.4437 \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\section{Post-Training Evolution: From SFT v2 Defects to Tide (SFT v3)}
+\label{sec:sft}
+
+\subsection{Diagnosis of SFT v2 Live Failure Modes}
+
+Starting from \code{milestone_base_4k}, our first bilingual SFT (\code{SFT v2}, 67{,}749 rows,
+43.83M supervised tokens, two stages totaling 2{,}900 steps / 2.39 h) reached \textbf{14/14} on our
+structured multi-turn memory benchmark and lowered dialogue val CE from 2.6158 to 1.9534 with near-zero
+LM forgetting. However, real interactive chats exported from the local UI immediately exposed four
+concrete defects:
+
+\begin{enumerate}
+\item \textbf{Short-turn Chinese repetition (predicate echo):} When asked rapid consecutive factual
+questions (\emph{``What is the US capital?'' $\rightarrow$ ``Which continent is the US in?''
+$\rightarrow$ ``Which continent is China in?''}), SFT v2 got locked into repeating the previous
+answer template (\emph{``The US capital is New York'' / ``China's capital is Beijing''}). Root-cause
+code inspection of \file{scripts/retnet_v2/build_sft_v2.py} revealed that long-memory synthetic
+conversations recycled only 8 fixed \code{ZH_DISTRACTORS} 14--56 times per sample \emph{and
+supervised every repeated filler turn under loss code 4 (\code{memory})}, actively teaching the
+model to copy prior short assistant turns verbatim.
+\item \textbf{English safety/age roleplay noise:} \code{en_syschat} (\code{systemchats-30k})
+injected unnatural parental-permission and safety-refusal chatter into benign English conversations
+(\emph{``I'm 15''}, \emph{``Your parents' permission is required''}).
+\item \textbf{Unanchored identity and confident fabrication:} Without self-cognition data, SFT v2
+hallucinated random human names when asked who it was and delivered factually wrong physics formulas
+in an authoritative tone.
+\item \textbf{Inactive reasoning tokens:} Reserved tokens \code{8:<|think|>} and \code{9:<|/think|>}
+were never trained in SFT v2, leaving no mechanism for controllable chain-of-thought reasoning.
+\end{enumerate}
+
+\subsection{SFT v3 (Tide) Data Architecture and Filler Hygiene}
+
+To fix all four defects without carrying over SFT v2's filler-echo bias, \textbf{Tide (SFT v3)} was
+retrained \emph{from scratch} starting at the clean pre-SFT base \code{milestone_base_4k}.
+\file{scripts/retnet_v2/build_sft_v3.py} built a 132{,}919-row training set and 2{,}612-row
+entity-disjoint validation set (97.10M supervised tokens; Table~\ref{tab:sft_data}) sourced 100\%
+from clean ModelScope direct mirrors plus curated generators:
+
+\begin{itemize}
+\item \textbf{Strict filler masking (\code{code=2}):} Every distractor turn in the 11{,}681
+long-memory conversations is assigned \code{wcode=2} (zero loss), masking \textbf{30.80M tokens}
+while drawing unique non-repeating filler turns from real everyday dialogue (2{,}500 ZH / 436 EN
+unique turns plus 64 ZH / 48 EN fallback pairs). Only the target memory/correction answer carries
+\code{memory} loss (\code{0.79M} tokens).
+\item \textbf{Short-turn anti-echo pack:} 5{,}000 multi-turn rows (3{,}500 ZH / 1{,}500 EN)
+specifically pair rapid predicate switches (capital vs.\ continent, arithmetic operator flips,
+language/attribute shifts) to break surface-template inertia.
+\item \textbf{Clean English replacement:} Removed \code{systemchats-30k} entirely and replaced it
+with \code{smol-magpie-ultra}, \code{openhermes-100k}, \code{self-oss-instruct}, and
+\code{smol-constraints} filtered by regex (\code{BAD_NOISE_RE}).
+\item \textbf{Persona, honest uncertainty, and tagged playful riffing:} Added 5{,}500 curated Tide
+(汐) rows covering bilingual self-cognition (explicitly knowing she is a 513M local SWA-RetNet-v2
+model), core physics/geography/math facts, and a distinctive user-requested trait: when uncertain on
+hard or speculative prompts, Tide admits uncertainty first and then—when playing along—explicitly
+tags her improvisation as \code{【汐式野生脑洞版】} rather than presenting fabrications as fact.
+\item \textbf{Open-domain CoT and 5-mode calibration:} Added 16{,}669 open-domain bilingual CoT rows
+(\code{Chinese-DeepSeek-R1-Distill} with score $\ge 8$ and \code{Magpie-Reasoning-V2-250K-CoT}) plus
+3{,}500 calibrated 5-mode thinking examples. Automated token audits verified \textbf{16{,}370 /
+16{,}370} balanced \code{<|think|>} and \code{<|/think|>} pairs in train and \textbf{350 / 350} in
+validation.
+\end{itemize}
+
+\begin{reporttable}{SFT v3 (Tide) dataset composition (\code{seq_len=4096}, 132{,}919 train / 2{,}612 val rows).}
+\label{tab:sft_data}
+\begin{tabular}{@{}p{2.2cm}p{1.8cm}rrp{6.6cm}@{}}
+\toprule
+\textbf{Pool} & \textbf{Objective} & \textbf{Train Rows} & \textbf{Sup.\ Tok} & \textbf{Primary Sources} \\
+\midrule
+\code{zh_chat} & \code{dialogue} (1) & 50{,}854 & \textit{comb.\ 52.09M} & \code{smoltalk-chinese} (16 subsets incl.\ code/math), \code{Qwen3-235B-Distill}, \code{short_switch_zh} (3.5k) \\
+\code{en_chat} & \code{dialogue} (1) & 32{,}715 & \textit{(see above)} & \code{smoltalk} (\code{magpie-ultra}, \code{openhermes}, \code{code}, \code{rewrite/sum}), \code{short_switch_en} (1.5k) \\
+\code{tide} & \code{tide} (5) & 25{,}669 & 15.63M & \code{Chinese-DeepSeek-R1} (10.8k), \code{Magpie-Reasoning-CoT} (5.9k), Tide persona/riff/5-mode (9.0k) \\
+\code{memory} & \code{memory} (4) & 11{,}681 & 0.79M$^\dagger$ & 0--3.5k bilingual fact update, correction, condition-choice, abstention, roleplay \\
+\code{lm} & \code{lm} (3) & 12{,}000 & 28.58M & Continuous 1k/2k/4k pretraining replay from \code{retnet_v2_data} \\
+\midrule
+\textbf{Total} & \textbf{4 objectives} & \textbf{132{,}919} & \textbf{97.10M} & $^\dagger$Plus \textbf{30.80M} strictly masked (\code{code=2}) context \& filler tokens \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\subsection{Five-Mode Controllable Thinking Protocol}
+
+Thinking intensity is controlled via an explicit tag appended to the system prompt:
+\code{[思考：关闭|自动|轻|中|深]} (English: \code{[Thinking: off|auto|low|medium|high]}).
+Table~\ref{tab:think_modes} summarizes training targets and serving-time guardrails enforced in
+\file{serve/v2_runtime.py}.
+
+\begin{reporttable}{Five-mode controllable thinking protocol in Tide (SFT v3) and \file{serve/v2_runtime.py}.}
+\label{tab:think_modes}
+\begin{tabular}{@{}lccl@{}}
+\toprule
+\textbf{Mode} & \textbf{Train Think Span} & \textbf{Serving Cap} & \textbf{Runtime Guardrail} \\
+\midrule
+\code{off} & 0 tok & 0 tok & Token \code{8:<|think|>} masked to $-\infty$ at decode \\
+\code{auto} & 0 (casual) / 20--640 (reason) & $\le 384$ tok & Auto-injects \code{9:<|/think|>} on cap or premature EOS \\
+\code{low} & 20--160 tok & $\le 160$ tok & Auto-injects \code{9:<|/think|>} on cap or premature EOS \\
+\code{medium} & 161--420 tok & $\le 420$ tok & Auto-injects \code{9:<|/think|>} on cap or premature EOS \\
+\code{high} & 421--1{,}024 tok & $\le 1{,}024$ tok & Auto-injects \code{9:<|/think|>} on cap or premature EOS \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\subsection{Multi-Objective Training Schedule and Convergence}
+
+\file{scripts/retnet_v2/train_sft_v3.py} trained for \textbf{5{,}600 steps} (4.58 h wall-clock on
+2$\times$ RTX PRO 6000, median \textbf{85.9k tok/s}, global batch 64 sequences $\times$ 4{,}096 =
+262{,}144 tokens/step, cosine LR $3\times 10^{-5} \rightarrow 2.5\times 10^{-6}$ with 200-step
+warmup). Rather than random global shuffling—which causes gradient variance when a sparse pool drops
+out of a micro-batch—each step deterministically rotates 64 slots across the five pools
+(\code{zh_chat 22 / en_chat 12 / tide 14 / memory 8 / lm 8}) and computes exact chunked FP32
+cross-entropy per objective with weights \code{dialogue 0.44 / tide 0.28 / memory 0.14 / lm 0.14}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../figures/tide_v3/fig-tide-sft-v3.pdf}
+\caption{Tide (SFT v3) post-training convergence and corpus hygiene. (a)~Held-out validation CE across 5{,}600 steps: \code{dialogue} improves to 1.7677 ($-$0.186 nat below SFT v2's 1.9534) while \code{lm} replay drifts by only +0.032 nat. (b)~Comparison of supervised and masked token budgets between SFT v2 and Tide SFT v3, highlighting the 30.80M masked filler tokens.}
+\label{fig:sft_v3}
+\end{figure}
+
+Every held-out objective improved monotonically to the final checkpoint (\code{best == final},
+step 5{,}600; Table~\ref{tab:sft_val}): \code{weighted} fell from 2.6619 to \textbf{1.6366},
+\code{dialogue} from 2.3847 to \textbf{1.7677} ($-$0.186 nat vs.\ SFT v2), \code{tide} from 2.6582
+to \textbf{1.7376}, \code{memory} from 3.5924 to \textbf{0.0168}, while continuous \code{lm} replay
+moved by just \textbf{+0.0319 nat} (2.6101 $\rightarrow$ 2.6420), confirming zero catastrophic
+forgetting.
+
+\begin{reporttable}{SFT v3 (Tide) held-out validation progression across 5{,}600 steps (2{,}612 disjoint rows).}
+\label{tab:sft_val}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+\textbf{Step} & \textbf{Weighted} & \textbf{Dialogue (0.44)} & \textbf{Tide+CoT (0.28)} & \textbf{Memory (0.14)} & \textbf{LM Replay (0.14)} \\
+\midrule
+0 (Base 4k) & 2.6619 & 2.3847 & 2.6582 & 3.5924 & 2.6101 \\
+400 & 1.7903 & 1.9816 & 1.9571 & 0.0204 & 2.6257 \\
+1{,}200 & 1.7034 & 1.8651 & 1.8302 & 0.0129 & 2.6319 \\
+2{,}400 & 1.6612 & 1.8057 & 1.7700 & 0.0143 & 2.6367 \\
+4{,}000 & 1.6415 & 1.7758 & 1.7431 & 0.0169 & 2.6409 \\
+5{,}600 (Final) & \textbf{1.6366} & \textbf{1.7677} & \textbf{1.7376} & \textbf{0.0168} & \textbf{2.6420} \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\section{Evaluation}
+\label{sec:eval}
+
+\subsection{4k Beyond-SWA Context Utilization}
+
+Because the 5 Local SWA layers cover only $W{=}512$ tokens, any reduction in cross-entropy from
+supplying a full 4{,}096-token document versus only the trailing 512 tokens must flow through the 19
+Multi-Scale Gated Delta-Retention layers. Using \file{scripts/retnet_v2/eval_context_v2.py}, we score
+the identical final 256 tokens of held-out \code{en_edu} and \code{zh_edu} documents under Arm A
+(last 512 tokens) and Arm B (full 4{,}096 tokens), reporting
+$\Delta_{\text{marginal}} = \mathrm{CE}_{512} - \mathrm{CE}_{4096}$ with bootstrap 95\% confidence
+intervals (Table~\ref{tab:context} and Figure~\ref{fig:context}).
+
+\begin{reporttable}{4k beyond-SWA paired two-arm context gain ($\mathrm{CE}_{512} - \mathrm{CE}_{4096}$) across checkpoints.}
+\label{tab:context}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\textbf{Checkpoint} & \textbf{EN $\Delta_{\text{marg}}$} & \textbf{EN 95\% CI} & \textbf{EN Slope} & \textbf{ZH $\Delta_{\text{marg}}$} & \textbf{ZH 95\% CI} & \textbf{ZH Slope} \\
+\midrule
+Step 2k (0.52B tok) & +0.0430 & [+0.0229, +0.0697] & $-$0.3743 & +0.0362 & [+0.0209, +0.0541] & $-$0.4508 \\
+Step 6k (1.57B tok) & +0.0367 & [+0.0197, +0.0600] & $-$0.3421 & +0.0344 & [+0.0169, +0.0551] & $-$0.4453 \\
+Base 4k (5.45B tok) & +0.0480 & [+0.0299, +0.0721] & $-$0.2617 & +0.0332 & [+0.0176, +0.0544] & $-$0.2109 \\
+SFT v2 (\code{stage2}) & +0.0501 & [+0.0315, +0.0747] & $-$0.2638 & +0.0330 & [+0.0166, +0.0547] & $-$0.2122 \\
+\textbf{Tide (SFT v3)}$^\dagger$ & \textbf{+0.0565} & [+0.0236, +0.1025] & $-$0.2300 & \textbf{+0.0254} & [+0.0112, +0.0445] & $-$0.3231 \\
+\midrule
+Legacy \code{v21.1} (2k) & +0.0211 & --- & --- & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\tabnote{$^\dagger$Evaluated with 24 held-out windows per language on local RTX 3070; earlier checkpoints used 48 windows. All SWA-RetNet-v2 95\% CIs exclude zero.}
+\end{reporttable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../figures/tide_v3/fig-tide-context.pdf}
+\caption{4k beyond-SWA context utilization. (a)~8-bucket within-document CE profile (512 tokens per bucket) showing monotonically lower late-position CE relative to bucket 1 well past the $W{=}512$ SWA boundary. (b)~Paired two-arm $\Delta_{\text{marginal}}$ with 95\% bootstrap CIs across training stages; Tide achieves +0.0565 nat (EN) and +0.0254 nat (ZH), well above legacy \code{v21.1} (+0.0211).}
+\label{fig:context}
+\end{figure}
+
+Every SWA-RetNet-v2 checkpoint yields statistically significant positive beyond-SWA context gain on
+both English and Chinese, with Tide reaching \textbf{+0.0565 nat} on EN (2.68$\times$ legacy
+\code{v21.1}) and \textbf{+0.0254 nat} on ZH, and negative 8-bucket slopes ($-$0.230 EN / $-$0.323 ZH).
+
+At the same time, raw-LM synthetic retrieval remains an honest boundary: on \code{eval_context_v2.py}'s
+zero-shot five-digit needle probe (plain text, outside chat formatting), both \code{Base 4k} and
+\code{Tide} score \textbf{0/20} exact \code{item_acc} across distances 128--1{,}792 (with modest
+inside-SWA digit lift +0.07 over null at 128--384 tokens and 0.00 beyond SWA), and on raw
+plain-text beyond-SWA overwrite prompts Tide scores \textbf{2/8} single / \textbf{1/4} paired
+(passing both arms of \code{zh_hotel}). This confirms that the Delta-Retention pathway reliably
+transmits discourse continuity and chat-formatted entity updates, but does not confer general
+zero-shot arbitrary-digit retrieval in raw completion mode at 513M scale.
+
+\subsection{Head-to-Head Multi-Turn Memory and Chat Comparison}
+
+To compare all four checkpoints under identical local conditions, we evaluated \code{Tide (SFT v3)},
+\code{SFT v2 (stage2_final)}, \code{SFT v2 (stage1_best)}, and legacy \code{v21.3-chat} on the
+14-case benchmark (\file{scripts/retnet_v2/eval_full_comparison.py}, logged in
+\file{logs/retnet_v2/eval_full_comparison.json} and \file{logs/retnet_v2/eval_tide_v3_full14.json}).
+Table~\ref{tab:h2h} reports the complete breakdown.
+
+\begin{reporttable}{Head-to-head local RTX 3070 comparison across 14 multi-turn memory and chat cases.}
+\label{tab:h2h}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+\textbf{Model} & \textbf{Total} & \textbf{Short} & \textbf{1k} & \textbf{2.5k} & \textbf{EN Upd} & \textbf{Corr.} & \textbf{Abst.} & \textbf{Chat} & \textbf{Loops} \\
+\midrule
+\code{v21.3-chat} (legacy) & 4/14 & 0/2 & 0/2 & 0/2 & 0/2 & 0/1 & 0/1 & 4/4 & 1/14 \\
+\code{SFT v2 (stage1)} & 11/14 & 2/2 & 1/2 & 2/2 & 0/2 & 1/1 & 1/1 & 4/4 & 0/14 \\
+\code{SFT v2 (stage2)} & \textbf{14/14} & 2/2 & 2/2 & 2/2 & 2/2 & 1/1 & 1/1 & 4/4 & 0/14 \\
+\textbf{Tide (SFT v3)} & \textbf{9/14} & 1/2 & 1/2 & \textbf{2/2} & 0/2 & \textbf{1/1} & \textbf{1/1} & 3/4 & 1/14 \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\begin{notebox}
+\textbf{Why SFT v2 scored 14/14 while Tide scored 9/14.} This divergence exposes a genuine capacity
+and supervision trade-off at 513M parameters. SFT v2 allocated 9.8\% of all supervised tokens
+(4.31M / 43.83M) and 0.25--0.30 loss weight to synthetic memory templates, with no CoT or persona
+tasks; it memorized the exact 14-item format (14/14) at the cost of short-turn Chinese echo and
+higher dialogue CE (1.9534). Tide reduced \code{memory} to 0.81\% of supervised tokens (0.79M /
+97.10M after masking 30.80M filler tokens) and 0.14 weight to fund 52.09M dialogue + 15.63M CoT/persona
+tokens. Even with 12$\times$ lower synthetic token share, Tide preserved \textbf{2/2} deep 2.5k
+beyond-SWA fact updates (44 turns, 2{,}143 tokens), \textbf{1/1} explicit role correction, and
+\textbf{1/1} unknown-fact abstention. Its misses were narrow and diagnostic: \code{en_color} (0/2)
+tests a single-turn English overwrite without Tide's thinking system tag, \code{zh_1k_B} recalled
+the updated city (\emph{Hefei}) but drifted on the venue name (\emph{Tingyu Pavilion} $\rightarrow$
+\emph{listening to rain}) due to a rain-themed distractor, and greedy decoding on \code{en_sleep}
+hit a 128-token list loop.
+\end{notebox}
+
+\subsection{Tide Behavioral Verification: Anti-Echo, Riffing, and 5-Mode Thinking}
+
+We verified Tide's targeted user-facing fixes in \file{logs/retnet_v2/eval_tide_v3_behavioral.json}
+on the local RTX 3070:
+
+\begin{itemize}
+\item \textbf{Short-turn predicate-switch anti-echo (6/6 pass, 0 repetition):} On the exact
+six-turn sequence that broke SFT v2 (\emph{US capital $\rightarrow$ US continent $\rightarrow$
+China capital $\rightarrow$ China continent $\rightarrow$ $2\times 3$ $\rightarrow$ $1+3$}), Tide
+answered every turn accurately and concisely (\emph{Washington}, \emph{North America},
+\emph{Beijing}, \emph{Asia}, \emph{6}, \emph{4}) with zero template lock-in.
+\item \textbf{Core science and self-aware playful riffing:} Asked about Newton's law of universal
+gravitation, Tide stated the inverse-square law and $F = G\frac{m_1 m_2}{r^2}$ cleanly. Asked about
+the Schr\"odinger equation or building a warp drive from a microwave, Tide explicitly admitted her
+0.5B limits first, gave an accurate one-line summary, and then labeled her humorous improvisation
+with \code{【汐式野生脑洞版】} plus a factual reminder.
+\item \textbf{Controllable 5-mode thinking:} In \code{off} mode, \code{8:<|think|>} is strictly
+absent (\code{0/0} tags, answering $8\times 8 = 64$ in 6 tokens). In \code{auto} mode on a two-step
+shopping problem, Tide opened and closed \code{<think>...</think>} cleanly (\code{1/1}) and gave a
+structured final answer.
+\item \textbf{Honest edge cases found during local probing:} Before our runtime guardrail patch, two
+sampled prompts (\code{think_auto_casual} and \code{think_high_drive}) emitted \code{<|im_end|>}
+before emitting \code{<|/think|>} (\code{think=1/0}), and \code{think_high_drive} drifted during
+late arithmetic inside a long CoT ($240+25=265$ initially correct, then confused into 273). We
+fixed unclosed thinking deterministically at serving time (Section~\ref{sec:serve}), while the
+arithmetic drift reflects a real 0.5B reasoning-capacity boundary.
+\end{itemize}
+
+\subsection{Strict $O(1)$ Scaling on Local RTX 3070}
+
+Figure~\ref{fig:o1} plots measured BF16 decode throughput and peak allocated VRAM on our local 8 GB
+RTX 3070 across prompt lengths 512, 2{,}048, and 4{,}096. Tide sustains \textbf{20.0 tok/s} at 512,
+\textbf{18.9 tok/s} at 2{,}048, and \textbf{18.1 tok/s} at 4{,}096 (nearly flat across an
+8$\times$ context increase). Peak allocated VRAM rises modestly from 1.11 GiB (512) to 1.50 GiB
+(2{,}048) and 2.02 GiB (4{,}096) strictly due to one-shot prefill activation buffers, while the
+persistent decode cache remains fixed at \textbf{14.79 MiB}—lower peak VRAM at 4k than legacy
+\code{v21.3-chat} used at 2k (2.38 GiB).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../figures/tide_v3/fig-tide-o1-scaling.pdf}
+\caption{Local RTX 3070 (8 GB, BF16) scaling across context lengths. (a)~Tide maintains 18.1--20.0 tok/s from 512 to 4{,}096 tokens. (b)~Peak VRAM stays at 2.02 GiB at 4k (lower than legacy \code{v21.3-chat}'s 2.38 GiB at 2k), backed by a constant 14.79 MiB $O(1)$ decode cache.}
+\label{fig:o1}
+\end{figure}
+
+\section{Serving System, Runtime Guardrails, and Compute Ledger}
+\label{sec:serve}
+
+\subsection{Dual-Model Play UI and Runtime Guardrails}
+
+The local play service (\file{serve/retnet_play_server.py}, \file{serve/v2_runtime.py},
+\file{serve/index.html}) runs on \code{127.0.0.1:8077/play/} with hot switching between
+\textbf{Tide (SWA-RetNet 0.5B $\cdot$ 4k)} as default and legacy \textbf{v21.3-chat} (2k). Key
+engineering upgrades delivered with Tide include:
+
+\begin{itemize}
+\item \textbf{Token-budget history delivery:} Replaces the legacy 8-turn truncation with up to 64
+prior turns packed dynamically inside the 4{,}096-token budget while preserving the system prompt.
+\item \textbf{Five-mode thinking controls and raised caps:} UI selector for
+\code{off / auto / low / medium / high} with thinking caps \code{0 / 384 / 160 / 420 / 1024} tokens
+and generation cap raised to default 1{,}024 (hard max 2{,}048).
+\item \textbf{Premature-EOS auto-close guardrail:} In \file{serve/v2_runtime.py}, if the model emits
+\code{<|im_end|>} or \code{<|eos|>} while \code{in_think=True}, the runtime intercepts the token,
+replaces it with \code{9:<|/think|>}, closes the thinking state, and lets decoding emit the final
+user-facing reply. Unit tests (\code{_PrematureEosInThinkModel} in
+\file{tests/test_serve_dual_model.py}) and live SSE checks verify 100\% closed \code{<think>} blocks.
+\end{itemize}
+
+\subsection{Cloud Compute and Cost Accounting}
+
+All paid cloud runs executed on 2$\times$ RTX PRO 6000 GPUs (16.72 CNY/h) and were cleanly shut
+down after SHA-256-verified backup to local disk (\file{D:/RetNet-backups/retnet_v2/}).
+Table~\ref{tab:budget} summarizes the end-to-end training wall-clock and approximate compute cost.
+
+\begin{reporttable}{End-to-end training wall-clock and approximate cloud compute cost (2$\times$ RTX PRO 6000, 16.72 CNY/h).}
+\label{tab:budget}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Stage} & \textbf{Steps} & \textbf{Tokens / Rows} & \textbf{Train Wall} & \textbf{Est.\ Cost (CNY)} \\
+\midrule
+Gate 0 local ablation (RTX 3070) & 600 & synthetic & local & 0 \\
+Pretrain 3A (2k WSD Stable) & 18{,}000 & 4.719B tok & 15.41 h & $\approx 258$ \\
+Pretrain 3B (4k WSD Cosine Decay) & 2{,}800 & 0.734B tok & 2.40 h & $\approx 40$ \\
+SFT v2 (Stage 1 + Stage 2) & 2{,}900 & 67{,}749 rows & 2.39 h & $\approx 40$ \\
+\textbf{SFT v3 — Tide (Tier C+)} & \textbf{5{,}600} & \textbf{132{,}919 rows} & \textbf{4.58 h} & \textbf{$\approx 77^\dagger$} \\
+\midrule
+\textbf{Total training compute} & \textbf{29{,}300} & --- & \textbf{24.78 h} & \textbf{$\approx 415^\dagger$} \\
+\bottomrule
+\end{tabular}
+\tabnote{$^\dagger$Excluding data-build/backup overhead (~1.2 h in SFT v3, bringing the SFT v3 session total to $\approx 96$ CNY within the 110 CNY budget; the 200 CNY emergency reserve was never touched).}
+\end{reporttable}
+
+\section{Limitations and Future Work}
+\label{sec:limits}
+
+Several clear boundaries remain at the current 513M / 5.45B-token operating point:
+
+\begin{enumerate}
+\item \textbf{Small-model reasoning ceiling:} Even with 16.4k CoT trajectories, 513M parameters
+trained on 5.45B pretraining tokens (~10.6 tokens/parameter, well below Chinchilla/modern overtraining
+ratios) still exhibit multi-step arithmetic drift inside long thinking chains and factual recall
+gaps on specialized knowledge.
+\item \textbf{Memory vs.\ dialogue trade-off in SFT:} Reducing synthetic memory token share by
+12$\times$ cured short-turn repetition and improved dialogue CE by $-$0.186 nat, but lowered
+synthetic single-turn English overwrite accuracy (\code{en_color} 0/2) and allowed one greedy
+128-token list loop (\code{en_sleep}). Adding a modest ~1.5\% single-turn/no-tag English update
+slice in future SFT rounds should recover 14/14 without reintroducing echo.
+\item \textbf{Zero-shot exact-digit retrieval:} Raw-LM needle recall remains at chance (0/20
+\code{item_acc}) beyond the $W{=}512$ SWA boundary; exact long-document retrieval still requires
+retrieval-augmented generation (RAG) or targeted retrieval-mixed pretraining.
+\item \textbf{Thinking trigger calibration:} In \code{auto} mode, emotionally ambiguous casual
+prompts can still occasionally open a thinking block. Preference optimization (DPO / RLVR) on
+verified math + trigger precision is the natural next alignment stage.
+\end{enumerate}
+
+Because \code{milestone_wsd_stable_2k} (peak LR $6\times 10^{-4}$, full FP32 AdamW/RNG states) is
+preserved off-instance, future budget can seamlessly extend pretraining from 4.72B to 15--30B+
+tokens without cosine-restart degradation, followed by 8k/16k WSD annealing and a targeted Tide v4
+alignment pass.
+
+\section{Conclusion}
+
+SWA-RetNet-v2 demonstrates that a modernized, from-scratch 513M RetNet-family architecture—pairing
+19 Multi-Scale Gated Delta-Retention layers with 5 Local SWA ($W{=}512$) layers—resolves the
+structural dead ends of the legacy \code{v21} scalar lineage while retaining strict $O(1)$ decoding
+memory (14.79 MiB constant cache). On 5.45B unique bilingual tokens, the model reaches 4k validation
+CE 2.6035 with zero decay collapse and significant beyond-SWA context utilization. Building on a
+surgical root-cause audit of SFT v2's live failure modes, \textbf{Tide (SFT v3)} eliminates
+short-turn Chinese repetition via strict filler masking and predicate-switch training, improves
+dialogue CE by $-$0.186 nat with negligible LM drift (+0.032 nat), introduces honest self-cognition
+with tagged playful riffing, and adds 5-mode controllable thinking served locally at 18--20 tok/s on
+a single RTX 3070.
+
+\backmattersection{References}
+
+\begin{enumerate}
+\item Y.\ Sun et al. Retentive Network: A Successor to Transformer for Large Language Models.
+arXiv:2307.08621, 2023. \url{https://arxiv.org/abs/2307.08621}
+\item S.\ Yang et al. Gated Linear Attention Transformers with Hardware-Efficient Training.
+arXiv:2312.06635, 2023. \url{https://arxiv.org/abs/2312.06635}
+\item S.\ Yang, J.\ Kautz, A.\ Hatamizadeh. Gated Delta Networks: Improving Mamba2 with Delta Rule.
+arXiv:2412.06464, 2024. \url{https://arxiv.org/abs/2412.06464}
+\item S.\ Hu et al. MiniCPM: Unveiling the Potential of Small Language Models with Scalable
+Training Strategies (Warmup-Stable-Decay). arXiv:2404.06395, 2024. \url{https://arxiv.org/abs/2404.06395}
+\item L.\ B.\ Allal et al. SmolLM2 / SmolTalk: When Smol Goes Big. HuggingFaceTB, 2024--2025.
+\item N.\ Shazeer. GLU Variants Improve Transformer (SwiGLU). arXiv:2002.05202, 2020.
+\item J.\ Su et al. RoFormer: Enhanced Transformer with Rotary Position Embedding. arXiv:2104.09864, 2021.
+\end{enumerate}
+
+\startappendix
+\section{Appendix A: Released Artifacts and SHA-256 Checksums}
+
+Both published models are included in the Hugging Face collection
+\href{https://huggingface.co/collections/Ayaka157/retnet-05b-from-scratch-training-line-6afc5fe4007c9acacd1cb52f}{RetNet-0.5B from-scratch training line}.
+Table~\ref{tab:sha} lists SHA-256 checksums of all preserved milestones on local archival storage
+(\file{D:/RetNet-backups/retnet_v2/RESUME_MANIFEST.json}).
+
+\begin{reporttable}{Preserved SWA-RetNet-v2 and Tide milestone checkpoints and SHA-256 hashes.}
+\label{tab:sha}
+\footnotesize\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Milestone} & \textbf{Step / Metric} & \textbf{SHA-256 (prefix 16)} & \textbf{Public HF / Role} \\
+\midrule
+\code{tokenizer_32k.json} & 32{,}768 vocab & \code{7e304040fd8e42bd} & Shared bilingual BPE \\
+\code{milestone_wsd_stable_2k} & 18k / 2.7649 & \code{4201a899b3f82add} & Local (+FP32 AdamW/RNG) \\
+\code{milestone_base_4k} & 20.8k / 2.6035 & \code{8e4dcfe1cce0a910} & \code{Ayaka157/SWA-RetNet-v2-0.5B-Base} \\
+\code{sft_4k/stage2_final} & 1.4k / 1.9534 & \code{2d75c6ce17c5a9d4} & SFT v2 archival reference \\
+\textbf{\code{milestone_sft_v3_tide}} & \textbf{5.6k / 1.7677} & \textbf{\code{a87f34ce85fb6dc1}} & \textbf{\code{Ayaka157/SWA-RetNet-v2-0.5B-Tide}} \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\section{Appendix B: Reproduction and Verification Commands}
+
+Core code paths: model definition \file{retnet_hf/modeling_retnet_v2.py}, pure-PyTorch WY kernel
+\file{retnet_hf/delta_kernel.py}, pretraining \file{scripts/retnet_v2/train_v2.py}, SFT v3 data
+builder \file{scripts/retnet_v2/build_sft_v3.py}, SFT v3 trainer
+\file{scripts/retnet_v2/train_sft_v3.py}, context evaluator \file{scripts/retnet_v2/eval_context_v2.py},
+and serving runtime \file{serve/v2_runtime.py}. Regression tests (226 passed, 1 skipped) run with:
+
+\begin{lstlisting}[language=PowerShell]
+pytest tests/test_retnet_v2.py tests/test_sft_v3_tide.py \
+       tests/test_serve_dual_model.py tests/test_play_accounts.py \
+       tests/test_play_titles.py -q
+\end{lstlisting}
+
+Figures in this report are reproduced directly from archived logs via
+\file{docs/latex/makefigs_tide.py}; both PDFs compile with two passes of XeLaTeX from
+\file{docs/latex/en/} and \file{docs/latex/zh/}.

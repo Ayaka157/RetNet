@@ -12,7 +12,10 @@
   [v21.3-chat](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.3-chat) ·
   [v21.1](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.1) ·
   [v21.2 (16k)](https://huggingface.co/Ayaka157/RetNet-0.5B-v21.2)
-- **技术报告（v21 阶段，中英双语）：**
+- **技术报告（SWA-RetNet-v2 与 汐/Tide，中英双语）：**
+  [中文 PDF](docs/papers/SWA-RetNet-v2-Tide-Technical-Report-ZH-CN.pdf) ·
+  [English PDF](docs/papers/SWA-RetNet-v2-Tide-Technical-Report-EN-US.pdf)
+- **技术报告（旧版 v21 阶段，中英双语）：**
   [中文 PDF](docs/papers/RetNet-Long-Context-Technical-Report-ZH-CN.pdf) ·
   [English PDF](docs/papers/RetNet-Long-Context-Technical-Report-EN-US.pdf)
 

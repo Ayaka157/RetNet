@@ -1,0 +1,88 @@
+%=======================================================================
+% SWA-RetNet-v2 & Tide (SFT v3) Technical Report -- English Edition
+% Build from docs/latex/en/ with XeLaTeX twice.
+%=======================================================================
+\documentclass[11pt,openany]{article}
+
+\usepackage{fontspec}
+\setmainfont{Times New Roman}[Ligatures=TeX]
+\setsansfont{Microsoft YaHei}
+\setmonofont{Consolas}[Scale=0.86]
+
+\usepackage{xeCJK}
+\setCJKmainfont{SimSun}[BoldFont=SimHei,ItalicFont=KaiTi]
+\setCJKmonofont{FangSong}
+\xeCJKsetup{CJKmath=false}
+
+\input{../preamble-common.tex}
+
+% Robust inline code for paths with underscores and special characters.
+\renewcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\renewcommand{\file}[1]{\texttt{\small\detokenize{#1}}}
+\renewenvironment{reporttable}[1]
+  {\begin{center}\begin{minipage}{\linewidth}\centering\small\captionof{table}{#1}}
+  {\end{minipage}\end{center}}
+
+\hypersetup{
+  pdftitle  = {SWA-RetNet-v2 (513M) and Tide (SFT v3): Technical Report},
+  pdfauthor = {RetNet Project},
+  pdfsubject= {Hybrid Delta-Retention / Sliding-Window Attention / Bilingual SFT / Controllable Thinking},
+  pdfkeywords={SWA-RetNet-v2, Tide, RetNet, Gated Delta-Retention, Sliding-Window Attention, O(1) memory, SFT, thinking modes},
+}
+
+\fancyhead[L]{\small\itshape SWA-RetNet-v2 (513M) and Tide Technical Report}
+\fancyhead[R]{\small\thepage}
+\fancyfoot[C]{}
+
+\begin{document}
+
+\thispagestyle{empty}
+\begin{center}
+\vspace*{1.8cm}
+
+{\LARGE\bfseries SWA-RetNet-v2 (513M) and Tide}
+
+\vspace{0.45cm}
+
+{\large\bfseries From-Scratch Hybrid Delta-Retention Pretraining, Post-Training Diagnosis,\\
+and Controllable Bilingual Thinking at Strict $O(1)$ Memory}
+
+\vspace{0.85cm}
+
+{\small Technical Report (v4 / Mainline Release)}
+
+{\normalsize RetNet Project}
+
+\vspace{0.2cm}
+
+{\small\itshape 2026-11-29}
+
+\vspace{1.0cm}
+
+{\small\textbf{Table 1.} Release summary}
+
+\vspace{0.3em}
+
+\begin{minipage}{0.95\textwidth}
+\centering\small
+\begin{tabular}{@{}rl@{}}
+\toprule
+Architecture & 513{,}081{,}852 params; 24 layers (19 Gated Delta-Retention + 5 SWA $W{=}512$) \\
+Tokenizer & 32{,}768 bilingual ZH+EN BPE (tied embeddings, 8.17\% of params) \\
+Pretraining & 5.45B unique tokens (2k WSD Stable $\rightarrow$ 4k Decay); 4k val CE \textbf{2.6035} \\
+SFT v3 (Tide) & 132{,}919 rows (97.10M sup.\ + 30.80M masked); 5{,}600 steps; dialogue CE \textbf{1.7677} \\
+Context \& $O(1)$ & 4k $\Delta_{\text{marginal}}$ EN \textbf{+0.0565} / ZH \textbf{+0.0254}; decode cache \textbf{14.79 MiB} constant \\
+Artifacts & \code{Ayaka157/SWA-RetNet-v2-0.5B-Tide} \& \code{SWA-RetNet-v2-0.5B-Base} \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\vfill
+
+{\small\itshape This is the English edition (EN-US). The Chinese edition is the ZH-CN PDF.}
+\end{center}
+
+\clearpage
+\input{../reports/tide_v3/en_body.tex}
+
+\end{document}

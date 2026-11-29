@@ -1,0 +1,436 @@
+% =====================================================================
+% SWA-RetNet-v2 (513M) 与「汐 / Tide」技术报告 -- 中文正文
+% =====================================================================
+
+\section*{摘要}
+\addcontentsline{toc}{section}{摘要}
+
+本报告系统记录从零设计并训练的 \textbf{SWA-RetNet-v2}（513{,}081{,}852 参数）及其双语对话发布版 \textbf{「汐 / Tide」}（SFT v3）的架构设计、预训练动态、后训练缺陷诊断、量化评测与本地部署。项目此前在旧版标量 RetNet 主线（\code{v21.1}--\code{v21.3-chat}，504M 参数）上的实验表明，仅支持累加更新的标量保留机制难以覆写历史事实，在长上下文续训中容易出现衰减系数坍缩，且 20k 词表下中文切分效率低、多轮对话易漂移。因此我们不再继续修补旧权重，而是在保持严格 \textbf{$O(1)$ 推理显存}（零全局 KV Cache）的前提下重构骨干：采用 19 层 \textbf{多尺度门控 Delta-Retention}（支持擦除--覆写的递推状态更新、FP32 输入相关衰减门 $\alpha_t$ 与更新门 $\beta_t$、Q/K 的 L2 归一化及因果深度可分离 \code{Conv1d}），每隔五层穿插 5 层 \textbf{局部滑动窗口 GQA 注意力}（$W{=}512$，\code{kv_heads}=2）。无论上下文长度如何增长，单序列常驻增量解码缓存恒定为 \textbf{14.79 MiB}。
+
+模型在 5.45B 去重中英双语 token 上从随机初始化完成两阶段 WSD 预训练：2k 平台期（4.72B token，2k 验证 CE \textbf{2.7649}）与 4k 余弦退火期（0.73B token，4k 验证 CE \textbf{2.6035}，下降 0.1614 nat），最慢衰减头半衰期全程维持在 1.3 万 token 以上且零坍缩。首版两阶段微调（\code{SFT v2}，\code{stage2_final}）在 14 项多轮记忆与对话基准上取得 \textbf{14/14}（旧版 \code{v21.3-chat} 仅 \textbf{4/14}），但真实交互日志暴露出四类问题：短轮中文复读、英文安全/年龄噪声、缺乏自我认知与诚实不确定性表达、以及思考标记未激活。\textbf{「汐 / Tide」（SFT v3）} 从干净的 4k 基座重新起步，在 132{,}919 条双语样本（97.10M 监督 token 与 30.80M 严格掩码干扰/上下文 token，含 16{,}370 条成对平衡的开放域思维链）上训练 5{,}600 步，并利用保留单 token \code{8:<|think|>} 与 \code{9:<|/think|>} 激活五档可控思考模式（\code{off} / \code{auto} / \code{low} / \code{medium} / \code{high}）。在留出验证集上，「汐」将 dialogue CE 从 1.9534 降至 \textbf{1.7677}（较 SFT v2 再降 0.186 nat），LM 遗忘漂移仅 \textbf{+0.032 nat}；4k 超出 SWA 窗口的配对双臂上下文增益保持显著为正（英文 \textbf{+0.0565}、中文 \textbf{+0.0254}）；短轮谓词切换复读 6/6 归零；在单张本地 RTX 3070 上以 18--20 tok/s 流畅推理且 4k 峰值显存仅 2.02 GiB。报告同时坦诚记录所有边界与权衡：由于合成记忆监督占比主动下调约 12 倍，「汐」在 SFT v2 合成 14 项模板套件上得分为 \textbf{9/14}（2.5k 深度更新、角色纠偏与未知拒答仍全过），原生 LM 五位数大海捞针仍为随机水平，且 0.5B 参数量在长链多步算术上仍存在容量上限。
+
+\clearpage
+\renewcommand{\contentsname}{目录}
+\tableofcontents
+\clearpage
+
+\section{引言}
+
+本仓库上一版技术报告（技术报告 v3，2026-11-13）详细复盘了将旧版 504M 标量 RetNet（\code{v21.3-chat}）扩展至有效 8k/16k 上下文的五次受控尝试，并指出旧架构主线已触及三个结构性瓶颈：
+
+\begin{enumerate}
+\item \textbf{纯累加递推状态：} 标量保留更新 $S_t = \gamma S_{t-1} + k_t v_t^{\top}$ 只能做加法写入，依赖指数衰减自然淡忘旧值。一旦用户在多轮对话中修改目的地、更改偏好或纠正角色设定，新旧键值会在同一状态槽内相互干扰。
+\item \textbf{衰减坍缩与精度漂移：} 在旧版 16k 续训中，放开标量 $\gamma$ 后最慢头从 0.99995 松弛至 0.99958（半衰期仅 1{,}649 token）；同时旧版 8-bit 优化器与低精度状态曾造成死参数块与舍入损失。
+\item \textbf{词表与历史微调债：} 20k 词表对中文切分过碎；在 \code{v21.1-chat} 上多轮打补丁后，模型仍残留外部模型身份污染、简单问候空回复与 2k 上下文硬上限。
+\end{enumerate}
+
+与其继续在旧权重上消耗预算，我们决定从零构建新一代 513M RetNet 家族模型 \textbf{SWA-RetNet-v2}，并在此基础上完成双语对话版 \textbf{「汐 / Tide」}（SFT v3）。整个工程受明确的现实约束驱动：全部云端训练必须在 2$\times$ RTX PRO 6000（16.72 元/小时）的既定余额内完成且不动用应急预留金，最终产物需在单张本地 8 GB RTX 3070 上与旧版 \code{v21.3-chat} 同台对比服务。
+
+本文完整记录 SWA-RetNet-v2 与「汐」的端到端工程与实测数据：第~\ref{sec:arch}~节说明混合 Delta-Retention + Local SWA 架构与 $O(1)$ 缓存几何；第~\ref{sec:pretrain}~节报告 Gate 0 本地消融及 2k WSD 平台期 + 4k 退火预训练过程；第~\ref{sec:sft}~节剖析 SFT v2 的线上缺陷并介绍「汐」（SFT v3）的数据清理、五档可控思考与训练收敛；第~\ref{sec:eval}~节给出上下文增益、14 项横向对比、行为探针与本地 $O(1)$ 显存/吞吐实测；第~\ref{sec:serve}~节说明本地双模型服务护栏与算力成本账本；第~\ref{sec:limits}~节总结当前边界与后续演进路线。
+
+\section{模型架构：SWA-RetNet-v2（513M）}
+\label{sec:arch}
+
+\subsection{设计动机与层间拓扑}
+
+SWA-RetNet-v2（\file{retnet_hf/modeling_retnet_v2.py}）在 24 层、隐层宽度 $d_{\text{model}}{=}1280$ 的骨干内组合两种互补的序列混合器，在严格维持 $O(1)$ 推理显存的同时兼顾长程覆写记忆与局部精确比对：
+
+\begin{itemize}
+\item \textbf{19 层多尺度门控 Delta-Retention（占 79.2\%）：} 分布于除 $\{4, 9, 14, 19, 23\}$ 外的所有层。每层 10 个头各自维护固定矩阵状态 $S_t \in \mathbb{R}^{128 \times 128}$，通过数据相关的擦除--覆写 Delta 规则更新，衰减门偏置按 RetNet 几何多尺度谱初始化。
+\item \textbf{5 层局部滑动窗口 GQA 注意力（占 20.8\%）：} 置于每隔五层的 $\{4, 9, 14, 19, 23\}$ 位置并以 SWA 收尾。每层 10 个查询头共享 2 个 KV 头（5:1 GQA），$d_{\text{head}}{=}128$，配合 QK-RMSNorm、RoPE（$\theta{=}100{,}000$）和严格因果窗口 $W{=}512$。训练期使用编译后的 PyTorch \code{FlexAttention}（$64\times 64$ 块掩码），推理期使用固定容量 $W{=}512$ 的环形缓存。
+\item \textbf{现代化前馈与归一化主干：} 采用 Pre-RMSNorm（$\epsilon{=}10^{-6}$）、SwiGLU FFN（$d_{\text{ffn}}{=}3200$，$2.5\times d_{\text{model}}$ 且对齐 128）、32{,}768 中英双语共享词嵌入、预训练零 dropout，以及 $0.02/\sqrt{2L}$ 残差输出缩放。
+\end{itemize}
+
+表~\ref{tab:arch}~对比旧版 \code{v21} 与 SWA-RetNet-v2 的核心差异；表~\ref{tab:params}~给出 \code{RetNetV2ForCausalLM} 实例化后核验的精确参数分布。
+
+\begin{reporttable}{旧版 v21 与 SWA-RetNet-v2 核心架构对比。}
+\label{tab:arch}
+\begin{tabular}{@{}p{2.5cm}p{5.3cm}p{6.7cm}@{}}
+\toprule
+\textbf{模块} & \textbf{旧版 v21（504.2M）} & \textbf{SWA-RetNet-v2（513.1M）} \\
+\midrule
+序列混合器 & 20 层标量 RetNet / GLA-S & 19 层门控 Delta-Retention + 5 层局部 SWA（$W{=}512$） \\
+局部归纳偏置 & 无 & Q/K/V 上深度可分离因果 \code{Conv1d}（$k{=}4$）+ SiLU \\
+注意力头几何 & 22 头，$d_k{=}64$，$d_v{=}128$，$d{=}1408$ & 10 头，$d_k{=}128$，$d_v{=}128$，$d{=}1280$，$H_{\text{kv}}{=}2$ \\
+衰减与更新门 & 静态 $\gamma$ 或标量 GLA-S & FP32 $\alpha_t \in (0,1)$（RetNet 多尺度初值）+ $\beta_t \in (0,2)$ \\
+数值稳定化 & LayerNorm + 旧版 \code{growth_ln} & Pre-RMSNorm、L2 Q/K（Delta）、QK-RMSNorm + RoPE（SWA） \\
+前馈网络 & GELU（$2\times d$，非门控） & SwiGLU（$d_{\text{ffn}}{=}3200$，$2.5\times d$） \\
+分词器 & 20{,}000 BPE & 32{,}768 中英双语 BPE（词嵌入与输出头共享） \\
+训练精度 & BF16 / 8-bit AdamW，\code{dropout=0.1} & FP32 主权重 AdamW + BF16 自动混合精度，FP32 门控与状态 \\
+原生上下文 & 2{,}048（8k/16k 仅实验） & 4{,}096 原生（WSD 2k $\rightarrow$ 4k） \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\begin{reporttable}{\code{RetNetV2ForCausalLM} 精确参数统计（按模块分组核验）。}
+\label{tab:params}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{模块分组} & \textbf{参数量} & \textbf{占比（\%）} \\
+\midrule
+共享词嵌入（\code{vocab=32768}，$d{=}1280$） & 41{,}943{,}040 & 8.17 \\
+多尺度门控 Delta-Retention 混合器（19 层） & 156{,}502{,}012 & 30.50 \\
+局部 SWA GQA 混合器（5 层，\code{kv_heads=2}） & 19{,}662{,}080 & 3.83 \\
+SwiGLU FFN 模块（24 层，$d_{\text{ffn}}{=}3200$） & 294{,}912{,}000 & 57.48 \\
+层归一化与最终 RMSNorm & 62{,}720 & 0.01 \\
+\midrule
+\textbf{合计} & \textbf{513{,}081{,}852} & \textbf{100.00} \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\subsection{多尺度门控 Delta-Retention 数学形式}
+
+在每个 Delta-Retention 层中，单次融合线性投影 \code{qkvg_proj} 输出 $(q, k, v, g_{\text{out}})$，对 $(q, k, v)$ 施加深度可分离因果 \code{Conv1d}（$k{=}4$）与 SiLU 激活，随后执行 L2 归一化 $\hat{q}_t = q_t / \|q_t\|_2$、$\hat{k}_t = k_t / \|k_t\|_2$。对第 $h \in \{0,\dots,9\}$ 个头，输入相关对数衰减 $g_{t,h} \le 0$（$\alpha_{t,h} = e^{g_{t,h}} \in (0, 1)$）的偏置按 RetNet 多尺度公式 $\gamma_h = 1 - 2^{-5-h}$ 初始化，使各头在训练第 0 步即覆盖从局部短程到万级 token 的衰减尺度；更新率 $\beta_{t,h} = 2\sigma(z_{\beta,t,h}) \in (0, 2)$ 同时支持软擦除（$\beta \in (0,1]$）与负特征值状态翻转（$\beta \in (1,2)$）。全部门控与状态递推在 FP32 下执行：
+\begin{equation}
+S_t = \alpha_t S_{t-1} + \beta_t \hat{k}_t \left(v_t^{\top} - \alpha_t \hat{k}_t^{\top} S_{t-1}\right),
+\qquad
+o_t^{\top} = \hat{q}_t^{\top} S_t .
+\end{equation}
+减法项 $\alpha_t \beta_t \hat{k}_t (\hat{k}_t^{\top} S_{t-1})$ 在写入新值 $v_t$ 前先沿键方向 $\hat{k}_t$ 投影擦除旧值，从机制上解决标量 RetNet 的累加干扰。输出经 $\mathrm{SiLU}(g_{\text{out}})$ 调制的门控分头 RMSNorm 投影回残差流。
+
+并行训练阶段，纯 PyTorch 参考内核（\file{retnet_hf/delta_kernel.py}）与 Linux CUDA 下的 \code{fla} Triton 内核（\code{chunk_gated_delta_rule}）共用同一 $C{=}64$ 块级 WY 分解形式：
+\begin{equation}
+M_{i,j} = \beta_i e^{G_i - G_j} (\hat{k}_i^{\top} \hat{k}_j)\,\mathbf{1}_{i>j},
+\quad
+U = (I + M)^{-1}(\beta \odot V),
+\quad
+W = (I + M)^{-1}(\beta \odot e^{G} \odot \hat{K}),
+\end{equation}
+块内有效写入为 $V_{\text{new}} = U - W S_{\text{prev}}$，跨块状态传递为 $S_{\text{next}} = e^{G_{\text{last}}} S_{\text{prev}} + (e^{G_{\text{last}} - G} \odot \hat{K})^{\top} V_{\text{new}}$。单元测试（\file{tests/test_retnet_v2.py}）严格验证块并行前/反向与逐步增量缓存递推的数值等价性。
+
+\subsection{严格 $O(1)$ 推理缓存几何}
+
+SWA-RetNet-v2 不含任何全局 KV Cache。单批次（$B{=}1$）下，全部 24 层存放在 \code{LayerCache} 中的推理状态与序列长度 $L$ 完全无关：
+\begin{itemize}
+\item \textbf{19 层 Delta-Retention 状态（FP32）：} $19 \times 10 \times 128 \times 128 \times 4\text{ B} = 12{,}451{,}840\text{ B}$（11.875 MiB）。
+\item \textbf{19 层 ShortConv1d 缓存（BF16，$k{-}1{=}3$）：} $19 \times 3 \times 1280 \times 3 \times 2\text{ B} = 437{,}760\text{ B}$（0.417 MiB）。
+\item \textbf{5 层局部 SWA 环形 KV 缓存（BF16，$W{=}512$，$H_{\text{kv}}{=}2$）：} $5 \times 2 \times 2 \times 512 \times 128 \times 2\text{ B} = 2{,}621{,}440\text{ B}$（2.500 MiB）。
+\end{itemize}
+三项合计为恒定 \textbf{15{,}511{,}040 字节（14.79 MiB）}，在 512、4{,}096 或任意更长流式对话中保持不变。
+
+\subsection{32k 中英双语词表与专用控制标记}
+
+模型配套从零训练的 32{,}768 字节级中英双语 BPE 分词器（\code{tokenizer_32k.json}，SHA-256 \code{7e304040...}），将编号 \code{0..9} 保留为原子特殊标记：\code{0:<|pad|>}、\code{1:<|bos|>}、\code{2:<|eos|>}、\code{3:<|im_start|>}、\code{4:<|im_end|>}、\code{5:<|system|>}、\code{6:<|user|>}、\code{7:<|assistant|>}、\code{8:<|think|>} 与 \code{9:<|/think|>}。将 \code{<|think|>} 与 \code{<|/think|>} 定义为独立单 token，使得推理期可在 \code{off} 模式下以零开销将 \code{8} 号 logits 掩码为 $-\infty$，并在其余档位精确追踪思考预算。
+
+\section{预训练：Gate 0 消融、2k WSD 平台期与 4k 退火}
+\label{sec:pretrain}
+
+\subsection{Gate 0 本地结构消融}
+
+在启动任何付费云端训练前，我们在本地 RTX 3070 上用 4 层小模型（\file{scripts/retnet_v2/ablation_gate0.py}）在相同参数规模与优化器下对比四种混合器——原生标量 RetNet、标量 GLA-S、纯门控 Delta-Retention 与 \code{swa_retnet}——在超窗口事实覆写 MQAR 与条件选优任务上的表现。在 600 步 Gate 0 收敛实验（\code{seq=128}，$W{=}32$）中，\code{swa_retnet} 取得损失 \textbf{0.459}、MQAR \textbf{99.7\%} 与覆写准确率 \textbf{100.0\%}，显著拉开旧版 \code{retnet_vanilla}（损失 1.498、MQAR 37.4\%、覆写 49.5\%）及 \code{gla_s}（损失 2.434、MQAR 1.7\%、覆写 1.4\%）。更早期记录于 \file{logs/retnet_v2/gate0_ablation.json} 的短步诊断中四者尚处于初始平台期，说明架构优势在擦除--写入通路收敛后才充分显现。
+
+\subsection{预训练语料与 WSD 两阶段调度}
+
+预训练采用去重双语语料，按 100M token 分片覆盖四大领域：英文教育语料（\code{en_edu}，权重 42\%，可用 3.20B）、中文教育语料（\code{zh_edu}，24\%，1.80B）、高质量中文（\code{zh_hq}，源自 \code{BAAI/CCI3-HQ}，20\%，1.52B）及数学语料（\code{math}，源自 \code{HuggingFaceTB/finemath}，14\%，1.06B），总计 7.58B 已分词池与 10M 独立验证池（\code{en_edu} 4M，其余三域各 2M）。
+
+训练在 2$\times$ RTX PRO 6000 上以 DDP 执行（\file{scripts/retnet_v2/train_v2.py}），开启 FP32 主权重 AdamW、BF16 自动混合精度、\code{fla} Triton Delta 内核、编译 \code{FlexAttention} SWA 及校验通过的 \code{liger-kernel} 融合交叉熵与 $z$-loss（$10^{-4}$）。两阶段全局批大小保持恒定 \textbf{262{,}144 token/步}：
+
+\begin{enumerate}
+\item \textbf{阶段 3A — 2k WSD 平台期（step 0 $\rightarrow$ 18{,}000，4.719B token，15.41 小时）：} 500 步线性预热至峰值学习率 $6\times 10^{-4}$ 并在 \code{seq_len=2048} 上保持恒定。中位吞吐 \textbf{85.8k tok/s}（单卡峰值显存 62.3 GiB）。我们在结束点完整归档了含 FP32 AdamW 与 RNG 状态的 \code{milestone_wsd_stable_2k}，以便日后无损接续更大规模预训练。
+\item \textbf{阶段 3B — 4k WSD 余弦退火（step 18{,}000 $\rightarrow$ 20{,}800，+0.734B token，2.40 小时）：} 序列长度翻倍至 \code{seq_len=4096}（微批减半以维持 262k token/步），学习率余弦退火至 $6\times 10^{-5}$。中位吞吐保持 \textbf{85.7k tok/s}（62.6 GiB/卡），在 2k$\rightarrow$4k 切换中实测线性时间复杂度。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../figures/tide_v3/fig-tide-pretrain.pdf}
+\caption{SWA-RetNet-v2（513M）在 5.45B 去重双语 token 上的预训练曲线。(a)~四领域留出验证 CE；4k WSD 退火带来 $-$0.1614 nat 均值下降（2.7649 $\rightarrow$ 2.6035）。(b)~FP32 Delta-Retention 门控稳定性：最慢衰减头半衰期由 11.4k 稳步增强至 13.3k token 且零坍缩，与旧版 \code{v21.2}（坍缩至 1.65k）形成鲜明对比。}
+\label{fig:pretrain}
+\end{figure}
+
+表~\ref{tab:pretrain}~列出关键检查点的验证交叉熵与 FP32 门控统计。与旧版 \code{v21.2} 不同，SWA-RetNet-v2 的最慢头衰减系数从第 500 步的 $\alpha_{\max}{=}0.999939$（半衰期 11{,}363 token）单调增强至第 20{,}800 步的 $\alpha_{\max}{=}0.999948$（半衰期 13{,}330 token），最快头 $\alpha_{\min}$ 稳定在 0.957，平均更新门 $\bar{\beta}_t$ 收敛于 0.444。
+
+\begin{reporttable}{预训练阶段四领域留出验证 CE（nat）与 Delta-Retention 门控健康度。}
+\label{tab:pretrain}
+\begin{tabular}{@{}rrrrrrrrrr@{}}
+\toprule
+\textbf{步数} & \textbf{累计 Token} & \textbf{长度} & \textbf{均值} & \textbf{en\_edu} & \textbf{zh\_edu} & \textbf{zh\_hq} & \textbf{math} & $\boldsymbol{\alpha_{\max}}$ & $\boldsymbol{\bar{\beta}_t}$ \\
+\midrule
+500 & 0.131B & 2k & 4.5942 & 4.5182 & 4.9970 & 5.2590 & 3.6027 & 0.999939 & 0.4921 \\
+2{,}000 & 0.524B & 2k & 3.3741 & 3.5302 & 3.5983 & 3.7750 & 2.5928 & 0.999938 & 0.4678 \\
+6{,}000 & 1.573B & 2k & 2.9863 & 3.1882 & 3.1977 & 3.2882 & 2.2712 & 0.999938 & 0.4581 \\
+12{,}000 & 3.146B & 2k & 2.8362 & 3.0488 & 3.0528 & 3.1058 & 2.1375 & 0.999939 & 0.4512 \\
+18{,}000 & 4.719B & 2k & \textbf{2.7649} & 2.9860 & 2.9841 & 3.0142 & 2.0751 & 0.999946 & 0.4466 \\
+\midrule
+18{,}500 & 4.850B & 4k & 2.7305 & 2.9577 & 2.9553 & 2.9644 & 2.0447 & 0.999947 & 0.4447 \\
+20{,}000 & 5.243B & 4k & 2.6330 & 2.8696 & 2.8568 & 2.8397 & 1.9658 & 0.999948 & 0.4437 \\
+20{,}800 & 5.453B & 4k & \textbf{2.6035} & 2.8440 & 2.8303 & 2.8007 & 1.9390 & 0.999948 & 0.4437 \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\section{后训练演进：从 SFT v2 缺陷诊断到「汐 / Tide」（SFT v3）}
+\label{sec:sft}
+
+\subsection{SFT v2 线上交互缺陷的根因诊断}
+
+基于 \code{milestone_base_4k} 构建的首版两阶段双语微调（\code{SFT v2}，67{,}749 条训练样本、43.83M 监督 token、两阶段合计 2{,}900 步 / 2.39 小时）在 14 项结构化记忆基准上达到 \textbf{14/14}，并将 dialogue 验证 CE 从 2.6158 降至 1.9534。然而真实对话导出日志迅速暴露出四类体验问题：
+
+\begin{enumerate}
+\item \textbf{短轮中文复读（谓词回声）：} 当用户连续切换短问题（如“美国的首都是什么？”$\rightarrow$“美国位于哪个大洲？”$\rightarrow$“中国位于哪个大洲？”）时，模型反复锁死在上一轮句式（“美国的首都在纽约”/“中国的首都在北京”）。排查 \file{scripts/retnet_v2/build_sft_v2.py} 发现根因：长对话记忆合成数据仅循环复用 8 条固定 \code{ZH_DISTRACTORS}（每条样本重复 14--56 轮），\emph{并且把所有重复干扰助手回复都标记为 \code{code=4}（\code{memory} 损失）参与反向传播}，直接把“短轮复读上一句”教进了权重。
+\item \textbf{英文安全/年龄角色噪声：} \code{en_syschat}（\code{systemchats-30k}）在日常英文闲聊中频繁注入异常答复（如 \emph{``I'm 15''}、\emph{``Your parents' permission is required''}）。
+\item \textbf{缺乏身份锚点与盲目胡编：} 模型被问及身份时会随机编造人名，在物理等知识问答上则会以一本正经的口吻编造错误公式。
+\item \textbf{思考通路未启用：} 词表保留的 \code{8:<|think|>} 与 \code{9:<|/think|>} 在 SFT v2 中未训练，无法按需展开推理。
+\end{enumerate}
+
+\subsection{SFT v3（「汐 / Tide」）数据工程与干扰轮掩码隔离}
+
+为避免继承 SFT v2 的复读偏置，\textbf{「汐 / Tide」（SFT v3）} 放弃在 SFT v2 上续训，直接从干净的 4k 基座 \code{milestone_base_4k} 重头微调。\file{scripts/retnet_v2/build_sft_v3.py} 通过 ModelScope 直连镜像与自研生成器构建了 132{,}919 条训练样本与 2{,}612 条实体隔离验证样本（97.10M 监督 token；表~\ref{tab:sft_data}）：
+
+\begin{itemize}
+\item \textbf{干扰轮严格零损失掩码（\code{code=2}）：} 全部 11{,}681 条长程记忆对话中的中段干扰轮统一置为 \code{wcode=2}（共计 \textbf{30.80M 掩码 token} 不计入梯度），且每条对话内干扰轮不重复采样自真实日常语料（2{,}500 中文 / 436 英文独立对话轮 + 64 中 / 48 英备用池），仅最终目标记忆/纠偏答复携带 \code{memory} 监督（0.79M token）。
+\item \textbf{短轮谓词切换反复读包：} 新增 5{,}000 条多轮短问快切样本（3{,}500 中 / 1{,}500 英），专门覆盖首都/大洲切换、四则运算切换与语言属性切换，打破句式惯性。
+\item \textbf{英文语料清洗替换：} 彻底移除 \code{systemchats-30k}，替换为 \code{smol-magpie-ultra}、\code{openhermes-100k}、\code{self-oss-instruct} 与 \code{smol-constraints} 并叠加正则噪声过滤（\code{BAD_NOISE_RE}）。
+\item \textbf{「汐 / Tide」人格、诚实边界与自知式脑洞：} 新增 5{,}500 条策划样本，赋予其自然松弛的双语本地 513M 伙伴设定、基础物理/地理/算术常识，并保留用户特别偏爱的表达趣味——面对超出自身容量或脑洞类问题时，先坦诚承认不会或不确定，若要整活则显式标注 \code{【汐式野生脑洞版】} 并附带核对提醒，实现“知道自己在瞎编”。
+\item \textbf{开放域思维链与五档思考标定：} 引入 16{,}669 条中英开放域 CoT（\code{Chinese-DeepSeek-R1-Distill} 评分 $\ge 8$ 与 \code{Magpie-Reasoning-V2-250K-CoT}）及 3{,}500 条五档校准样本。自动化审计确认训练集 \textbf{16{,}370 / 16{,}370}、验证集 \textbf{350 / 350} 条思维链样本的 \code{<|think|>} 与 \code{<|/think|>} 100\% 成对闭合。
+\end{itemize}
+
+\begin{reporttable}{SFT v3（「汐 / Tide」）数据集构成（\code{seq_len=4096}，132{,}919 训练 / 2{,}612 验证样本）。}
+\label{tab:sft_data}
+\begin{tabular}{@{}p{2.0cm}p{1.9cm}rrp{6.7cm}@{}}
+\toprule
+\textbf{数据池} & \textbf{目标（编码）} & \textbf{训练条数} & \textbf{监督 Token} & \textbf{主要来源} \\
+\midrule
+\code{zh_chat} & \code{dialogue} (1) & 50{,}854 & \textit{合并 52.09M} & \code{smoltalk-chinese}（16 子集含代码/数学）、\code{Qwen3-235B-Distill}、\code{short_switch_zh}（3.5k） \\
+\code{en_chat} & \code{dialogue} (1) & 32{,}715 & \textit{（见上行）} & \code{smoltalk}（\code{magpie-ultra}、\code{openhermes}、代码、改写摘要）、\code{short_switch_en}（1.5k） \\
+\code{tide} & \code{tide} (5) & 25{,}669 & 15.63M & \code{Chinese-DeepSeek-R1}（10.8k）、\code{Magpie-Reasoning-CoT}（5.9k）、汐人格/脑洞/五档标定（9.0k） \\
+\code{memory} & \code{memory} (4) & 11{,}681 & 0.79M$^\dagger$ & 0--3.5k 双语事实更新、显式纠偏、条件选择、未知拒答与角色设定 \\
+\code{lm} & \code{lm} (3) & 12{,}000 & 28.58M & 来自 \code{retnet_v2_data} 的 1k/2k/4k 连续预训练回放 \\
+\midrule
+\textbf{总计} & \textbf{4 目标} & \textbf{132{,}919} & \textbf{97.10M} & $^\dagger$另含 \textbf{30.80M} 严格零损失掩码（\code{code=2}）上下文与干扰轮 token \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\subsection{五档可控思考协议}
+
+思考强度通过系统提示末尾附加的控制标签显式声明：\code{[思考：关闭|自动|轻|中|深]}（英文：\code{[Thinking: off|auto|low|medium|high]}）。表~\ref{tab:think_modes}~列出训练目标跨度及 \file{serve/v2_runtime.py} 中的推理护栏。
+
+\begin{reporttable}{「汐 / Tide」五档可控思考协议与运行时护栏（\file{serve/v2_runtime.py}）。}
+\label{tab:think_modes}
+\begin{tabular}{@{}lccl@{}}
+\toprule
+\textbf{档位} & \textbf{训练思考长度} & \textbf{服务思考上限} & \textbf{运行时护栏} \\
+\midrule
+\code{off} & 0 tok & 0 tok & 解码步将 token \code{8:<|think|>} 的 logit 强制置为 $-\infty$ \\
+\code{auto} & 闲聊 0 / 推理 20--640 & $\le 384$ tok & 达上限或提前触发 EOS 时自动注入 \code{9:<|/think|>} 收尾 \\
+\code{low} & 20--160 tok & $\le 160$ tok & 达上限或提前触发 EOS 时自动注入 \code{9:<|/think|>} 收尾 \\
+\code{medium} & 161--420 tok & $\le 420$ tok & 达上限或提前触发 EOS 时自动注入 \code{9:<|/think|>} 收尾 \\
+\code{high} & 421--1{,}024 tok & $\le 1{,}024$ tok & 达上限或提前触发 EOS 时自动注入 \code{9:<|/think|>} 收尾 \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\subsection{多目标槽位轮转训练与收敛曲线}
+
+\file{scripts/retnet_v2/train_sft_v3.py} 在 2$\times$ RTX PRO 6000 上训练 \textbf{5{,}600 步}（耗时 4.58 小时，中位吞吐 \textbf{85.9k tok/s}，每步 64 序列 $\times$ 4{,}096 = 262{,}144 token，学习率经 200 步预热后由 $3\times 10^{-5}$ 余弦降至 $2.5\times 10^{-6}$）。为消除全局随机打乱导致的稀疏池梯度抖动，每个优化步将 64 个样本槽位按确定性配比轮转分配给五个数据池（\code{zh_chat 22 / en_chat 12 / tide 14 / memory 8 / lm 8}），并对四个目标分别计算分块精确 FP32 交叉熵，加权系数为 \code{dialogue 0.44 / tide 0.28 / memory 0.14 / lm 0.14}。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../figures/tide_v3/fig-tide-sft-v3.pdf}
+\caption{「汐 / Tide」（SFT v3）后训练收敛与 token 配比。(a)~5{,}600 步留出验证 CE：\code{dialogue} 降至 1.7677（较 SFT v2 的 1.9534 再降 0.186 nat），\code{lm} 仅漂移 +0.032 nat。(b)~SFT v2 与 Tide SFT v3 监督/掩码 token 结构对比，突出 30.80M 严格掩码干扰轮。}
+\label{fig:sft_v3}
+\end{figure}
+
+全部留出指标单调改善至终步（\code{best == final}，第 5{,}600 步；表~\ref{tab:sft_val}）：加权损失由 2.6619 降至 \textbf{1.6366}，\code{dialogue} 由 2.3847 降至 \textbf{1.7677}（低于 SFT v2 达 0.186 nat），\code{tide} 由 2.6582 降至 \textbf{1.7376}，\code{memory} 由 3.5924 降至 \textbf{0.0168}，而连续 \code{lm} 回放仅偏移 \textbf{+0.0319 nat}（2.6101 $\rightarrow$ 2.6420），无灾难性遗忘。
+
+\begin{reporttable}{SFT v3（「汐 / Tide」）5{,}600 步留出验证集收敛过程（2{,}612 条实体隔离样本）。}
+\label{tab:sft_val}
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+\textbf{步数} & \textbf{加权总计} & \textbf{Dialogue (0.44)} & \textbf{Tide+CoT (0.28)} & \textbf{Memory (0.14)} & \textbf{LM 回放 (0.14)} \\
+\midrule
+0（4k 基座） & 2.6619 & 2.3847 & 2.6582 & 3.5924 & 2.6101 \\
+400 & 1.7903 & 1.9816 & 1.9571 & 0.0204 & 2.6257 \\
+1{,}200 & 1.7034 & 1.8651 & 1.8302 & 0.0129 & 2.6319 \\
+2{,}400 & 1.6612 & 1.8057 & 1.7700 & 0.0143 & 2.6367 \\
+4{,}000 & 1.6415 & 1.7758 & 1.7431 & 0.0169 & 2.6409 \\
+5{,}600（终版） & \textbf{1.6366} & \textbf{1.7677} & \textbf{1.7376} & \textbf{0.0168} & \textbf{2.6420} \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\section{评测结果}
+\label{sec:eval}
+
+\subsection{4k 超 SWA 窗口上下文增益}
+
+由于 5 层局部 SWA 的视野上限为 $W{=}512$ token，提供完整 4{,}096 token 文档相较仅提供末尾 512 token 所带来的交叉熵下降，必然全部经由 19 层多尺度门控 Delta-Retention 传递。通过 \file{scripts/retnet_v2/eval_context_v2.py} 在留出 \code{en_edu} 与 \code{zh_edu} 文档的相同末尾 256 token 上配对评估 Arm A（仅后 512 token）与 Arm B（完整 4{,}096 token），计算 $\Delta_{\text{marginal}} = \mathrm{CE}_{512} - \mathrm{CE}_{4096}$ 及其 95\% 自助法置信区间（表~\ref{tab:context}~与图~\ref{fig:context}）。
+
+\begin{reporttable}{各训练检查点在 4k 超 SWA 窗口配对双臂上下文增益（$\mathrm{CE}_{512} - \mathrm{CE}_{4096}$）上的表现。}
+\label{tab:context}
+\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\textbf{检查点} & \textbf{EN $\Delta_{\text{marg}}$} & \textbf{EN 95\% CI} & \textbf{EN 斜率} & \textbf{ZH $\Delta_{\text{marg}}$} & \textbf{ZH 95\% CI} & \textbf{ZH 斜率} \\
+\midrule
+Step 2k（0.52B tok） & +0.0430 & [+0.0229, +0.0697] & $-$0.3743 & +0.0362 & [+0.0209, +0.0541] & $-$0.4508 \\
+Step 6k（1.57B tok） & +0.0367 & [+0.0197, +0.0600] & $-$0.3421 & +0.0344 & [+0.0169, +0.0551] & $-$0.4453 \\
+4k 基座（5.45B tok） & +0.0480 & [+0.0299, +0.0721] & $-$0.2617 & +0.0332 & [+0.0176, +0.0544] & $-$0.2109 \\
+SFT v2（\code{stage2}） & +0.0501 & [+0.0315, +0.0747] & $-$0.2638 & +0.0330 & [+0.0166, +0.0547] & $-$0.2122 \\
+\textbf{汐 / Tide（SFT v3）}$^\dagger$ & \textbf{+0.0565} & [+0.0236, +0.1025] & $-$0.2300 & \textbf{+0.0254} & [+0.0112, +0.0445] & $-$0.3231 \\
+\midrule
+旧版 \code{v21.1}（2k） & +0.0211 & --- & --- & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\tabnote{$^\dagger$在本地 RTX 3070 上按每语种 24 个留出窗口评测；此前检查点为 48 窗口。全部 SWA-RetNet-v2 检查点的 95\% 置信区间均严格不含零。}
+\end{reporttable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../figures/tide_v3/fig-tide-context.pdf}
+\caption{4k 超 SWA 窗口上下文利用能力。(a)~4{,}096 token 文档内 8 分桶（每桶 512 token）CE 曲线，在越过 $W{=}512$ SWA 边界后仍保持显著负斜率。(b)~跨检查点配对双臂 $\Delta_{\text{marginal}}$ 及 95\% 置信区间，「汐」英文达 +0.0565 nat、中文达 +0.0254 nat，显著高于旧版 \code{v21.1}（+0.0211）。}
+\label{fig:context}
+\end{figure}
+
+同时必须指出原生续写检索的能力边界：在 \code{eval_context_v2.py} 的零样本纯文本五位数大海捞针探针（无对话格式）中，\code{Base 4k} 与「汐」在 128--1{,}792 距离上的精确整串命中率（\code{item_acc}）均为 \textbf{0/20}（仅在 SWA 窗口内的 128--384 距离上出现相对空臂 +0.07 的单数字增益，窗外归零）；在纯文本无格式超窗覆写测试中，「汐」取得 \textbf{2/8} 单臂 / \textbf{1/4} 成对通过（完整通过 \code{zh_hotel} 双臂）。这表明 Delta-Retention 通路稳定传递长程语义连贯与对话格式实体更新，但在 513M 参数量下并未自发涌现零样本任意数字串精确拷贝。
+
+\subsection{14 项多轮记忆与对话横向评测}
+
+我们在相同本地 RTX 3070 环境下使用 \file{scripts/retnet_v2/eval_full_comparison.py} 对四个检查点——\code{v21.3-chat}、\code{SFT v2 (stage1)}、\code{SFT v2 (stage2)} 与 \code{汐 / Tide (SFT v3)}——执行统一 14 项横向评测（日志存盘于 \file{logs/retnet_v2/eval_full_comparison.json} 与 \file{logs/retnet_v2/eval_tide_v3_full14.json}），结果汇总于表~\ref{tab:h2h}。
+
+\begin{reporttable}{本地 RTX 3070 14 项多轮记忆与日常对话横向对比。}
+\label{tab:h2h}
+\footnotesize\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+\textbf{模型} & \textbf{总计} & \textbf{短更新} & \textbf{1k 跨窗} & \textbf{2.5k 深度} & \textbf{英文更新} & \textbf{纠偏} & \textbf{拒答} & \textbf{日常闲聊} & \textbf{死循环} \\
+\midrule
+\code{v21.3-chat}（旧版） & 4/14 & 0/2 & 0/2 & 0/2 & 0/2 & 0/1 & 0/1 & 4/4 & 1/14 \\
+\code{SFT v2 (stage1)} & 11/14 & 2/2 & 1/2 & 2/2 & 0/2 & 1/1 & 1/1 & 4/4 & 0/14 \\
+\code{SFT v2 (stage2)} & \textbf{14/14} & 2/2 & 2/2 & 2/2 & 2/2 & 1/1 & 1/1 & 4/4 & 0/14 \\
+\textbf{汐 / Tide（SFT v3）} & \textbf{9/14} & 1/2 & 1/2 & \textbf{2/2} & 0/2 & \textbf{1/1} & \textbf{1/1} & 3/4 & 1/14 \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\begin{notebox}
+\textbf{为何 SFT v2 为 14/14 而「汐」为 9/14？} 这一差异真实反映了 513M 参数下的监督配比权衡。SFT v2 将 9.8\% 的全部监督 token（4.31M / 43.83M）与 0.25--0.30 的目标权重投入合成记忆模板且无 CoT/人格任务，因此完美拟合了该 14 项格式（14/14），但付出了短轮中文复读与更高对话 CE（1.9534）的代价。SFT v3 在严格掩码 30.80M 干扰轮后，\code{memory} 仅占全部监督 token 的 0.81\%（0.79M / 97.10M）与 0.14 权重，将主力容量让渡给 52.09M 通用对话与 15.63M 人格/思维链数据。即便合成监督占比下降约 12 倍，「汐」仍在最难的 \textbf{2.5k 深度跨窗更新（44 轮 / 2{,}143 token）}上保持 \textbf{2/2} 全对，并在 \textbf{显式角色纠偏（1/1）} 与 \textbf{未知信息诚实拒答（1/1）} 上保持 100\% 通过。失分点集中且清晰：\code{en_color}（0/2）为无系统思考标签的单轮英文覆写，\code{zh_1k_B} 记对了新城市“合肥”但在干扰轮“听雨声”的语义牵引下将地名“听雨轩”意译为“在听到雨声时约会”，\code{en_sleep} 在贪心解码下于 128 token 处触发条目循环。
+\end{notebox}
+
+\subsection{「汐」定向行为验证：反复读、自知脑洞与五档思考}
+
+本地定向行为探针（\file{logs/retnet_v2/eval_tide_v3_behavioral.json}）验证了用户最关注的四类交互修复：
+
+\begin{itemize}
+\item \textbf{短轮谓词切换反复读（6/6 全过、零复读）：} 在曾令 SFT v2 严重锁死的六轮连续快问（“美国首都在哪？”$\rightarrow$“美国位于哪个大洲？”$\rightarrow$“中国的首都在哪？”$\rightarrow$“中国位于哪个大洲？”$\rightarrow$“2*3=?”$\rightarrow$“1+3=?”）中，「汐」逐轮准确作答（华盛顿、北美洲、北京、亚洲、6、4），彻底消除模板复读。
+\item \textbf{基础科普与自知式整活：} 询问万有引力定律时，「汐」准确给出平方反比表述与公式 $F = G\frac{m_1 m_2}{r^2}$；面对薛定谔方程或“用微波炉造曲率引擎”时，先主动承认自身 0.5B 能力边界并给出准确概述，再以 \code{【汐式野生脑洞版】} 显式标出幽默整活内容并附核对提示。
+\item \textbf{五档可控思考：} \code{off} 模式下 \code{<|think|>} 严格归零（\code{0/0}，6 token 直接回答 $8\times 8 = 64$）；\code{auto} 模式下对两步购物算术题主动开启并规范闭合 \code{<think>...</think>}（\code{1/1}）后给出清晰结论。
+\item \textbf{实测暴露的边界案例：} 在服务层护栏补丁落地前，两个采样探针（\code{think_auto_casual} 与 \code{think_high_drive}）在 \code{<|think|>} 尚未闭合前提前输出了 \code{<|im_end|>}（\code{think=1/0}），且 \code{think_high_drive} 在长思维链后段出现算术跑偏（先算对 $240+25=265$，续写中误混为 273）。前者已由服务运行时护栏 100\% 根治（见第~\ref{sec:serve}~节），后者体现了 0.5B 模型在长链算术上的真实容量边界。
+\end{itemize}
+
+\subsection{本地 RTX 3070 上的严格 $O(1)$ 扩展实测}
+
+图~\ref{fig:o1}~展示本地 8 GB RTX 3070（BF16）在 512、2{,}048 与 4{,}096 三档输入长度下的实测解码吞吐与峰值显存。「汐」在输入扩大 8 倍时解码速度几乎平直（\textbf{20.0 $\rightarrow$ 18.9 $\rightarrow$ 18.1 tok/s}）；峰值分配显存随单次 prefill 激活缓冲由 1.11 GiB（512）温和升至 1.50 GiB（2k）和 \textbf{2.02 GiB（4k）}，不仅远低于 8 GB 显存上限，甚至在 4k 上下文时仍低于旧版 \code{v21.3-chat} 在 2k 下的显存占用（2.38 GiB），而解码常驻状态恒定为 \textbf{14.79 MiB}。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../figures/tide_v3/fig-tide-o1-scaling.pdf}
+\caption{本地 RTX 3070（8 GB，BF16）在不同上下文长度下的扩展表现。(a)~「汐」在 512 至 4{,}096 token 区间维持 18.1--20.0 tok/s 稳定吐字。(b)~4k 峰值显存仅 2.02 GiB（低于旧版 \code{v21.3-chat} 在 2k 的 2.38 GiB），底层解码缓存恒定为 14.79 MiB。}
+\label{fig:o1}
+\end{figure}
+
+\section{本地服务系统、运行时护栏与成本账本}
+\label{sec:serve}
+
+\subsection{双模型交互服务与护栏机制}
+
+本地对话服务（\file{serve/retnet_play_server.py}、\file{serve/v2_runtime.py}、\file{serve/index.html}）部署于 \code{127.0.0.1:8077/play/}，默认加载 \textbf{「汐 / Tide (SWA-RetNet 0.5B $\cdot$ 4k)」} 并保留旧版 \textbf{v21.3-chat}（2k）一键热切换。配套工程升级包括：
+
+\begin{itemize}
+\item \textbf{按 Token 预算动态投喂历史：} 取代旧版硬截断 8 轮的逻辑，在 4{,}096 token 预算内最多动态打包 64 轮历史并始终保留系统提示。
+\item \textbf{五档思考面板与生成上限提升：} 前端提供 \code{关闭 / 自动 / 轻 / 中 / 深} 切换（对应思考上限 \code{0 / 384 / 160 / 420 / 1024} token），默认最大生成提升至 1{,}024 token（上限 2{,}048）。
+\item \textbf{思考未闭合提前 EOS 自动封口护栏：} \file{serve/v2_runtime.py} 在 \code{in_think=True} 时若捕获模型提前输出的 \code{<|im_end|>} 或 \code{<|eos|>}，立即将其拦截替换为 \code{9:<|/think|>}，关闭思考态并继续生成正式回复。单元测试（\file{tests/test_serve_dual_model.py} 中的 \code{_PrematureEosInThinkModel}）与线上 SSE 联调均验证 100\% 闭合率。
+\end{itemize}
+
+\subsection{云端训练耗时与费用账本}
+
+全部付费训练均在 2$\times$ RTX PRO 6000（16.72 元/小时）上完成，检查点经 SHA-256 逐文件校验回传本地（\file{D:/RetNet-backups/retnet_v2/}）后均立即关机。表~\ref{tab:budget}~汇总各阶段纯训练时长与估算费用。
+
+\begin{reporttable}{端到端训练耗时与云端估算费用账本（2$\times$ RTX PRO 6000，16.72 元/小时）。}
+\label{tab:budget}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{阶段} & \textbf{步数} & \textbf{Token / 样本量} & \textbf{训练耗时} & \textbf{估算费用（元）} \\
+\midrule
+Gate 0 本地消融（RTX 3070） & 600 & 合成任务 & 本地免费 & 0 \\
+预训练 3A（2k WSD 平台期） & 18{,}000 & 4.719B tok & 15.41 h & $\approx 258$ \\
+预训练 3B（4k WSD 余弦退火） & 2{,}800 & 0.734B tok & 2.40 h & $\approx 40$ \\
+SFT v2（两阶段合计） & 2{,}900 & 67{,}749 条 & 2.39 h & $\approx 40$ \\
+\textbf{SFT v3 — 「汐 / Tide」（Tier C+）} & \textbf{5{,}600} & \textbf{132{,}919 条} & \textbf{4.58 h} & \textbf{$\approx 77^\dagger$} \\
+\midrule
+\textbf{纯训练合计} & \textbf{29{,}300} & --- & \textbf{24.78 h} & \textbf{$\approx 415^\dagger$} \\
+\bottomrule
+\end{tabular}
+\tabnote{$^\dagger$不含数据构建与回传时间（SFT v3 全程含建库与备份共约 5.77 h / $\approx 96$ 元，严格位于 110 元余额内，200 元应急预留金全程未动用）。}
+\end{reporttable}
+
+\section{局限性与后续路线}
+\label{sec:limits}
+
+在当前 513M 参数 / 5.45B 预训练 token 的工作点上，仍存在四个明确边界：
+
+\begin{enumerate}
+\item \textbf{小参数推理容量上限：} 5.45B 预训练量仅约 10.6 token/参数（远低于现代小模型常见过训练比例），即便引入 1.64 万条 CoT，长思考链中的多步算术与专业知识精准回忆仍存在漂移风险。
+\item \textbf{SFT 记忆与通用对话的配比权衡：} 将合成记忆监督占比压低 12 倍根治了短轮复读并带来 $-$0.186 nat 对话收益，但导致无标签单轮英文覆写（\code{en_color} 0/2）回落并在 \code{en_sleep} 贪心解码中出现一例条目循环。后续微调只需补入约 1.5\% 的单轮/无标签英文覆写切片，即可在不引入复读的前提下追回 14/14。
+\item \textbf{零样本精确数字检索边界：} 原生 LM 模式下跨过 $W{=}512$ 的五位数大海捞针仍为随机水平（0/20）；面向长文档精确检索的产品场景仍应采用外部 RAG 或检索混合预训练。
+\item \textbf{\code{auto} 思考触发校准：} 含糊情绪闲聊在 \code{auto} 档位下偶有误开思考块，后续适合通过 DPO 或面向算术/触发精度的轻量 RLVR 进行对齐。
+\end{enumerate}
+
+由于完整保留了含 FP32 AdamW 与 RNG 状态的 \code{milestone_wsd_stable_2k}（平台期峰值 LR $6\times 10^{-4}$），未来若追加算力，可直接从 4.72B token 无损续训至 15--30B+ token，再经 8k/16k WSD 退火迭代至 Tide v4。
+
+\section{结论}
+
+SWA-RetNet-v2 证明，将 19 层多尺度门控 Delta-Retention 与 5 层局部滑动窗口 GQA 注意力（$W{=}512$）结合的 513M 新架构，能够在严格保持 $O(1)$ 推理显存（恒定 14.79 MiB 解码缓存）的同时突破旧版 \code{v21} 标量 RetNet 的结构瓶颈。模型在 5.45B 去重双语 token 上取得 4k 验证 CE 2.6035，全程零衰减坍缩并实现显著的超 SWA 窗口上下文增益。通过对 SFT v2 真实失败案例的根因排查，\textbf{「汐 / Tide」（SFT v3）} 以严格的干扰轮零损失掩码与短轮谓词切换训练根治了中文短轮复读，将通用对话验证 CE 进一步压低至 1.7677（LM 漂移仅 +0.032 nat），建立了兼具诚实边界与自知式整活趣味的人格，并在单张本地 RTX 3070 上以 18--20 tok/s 稳定运行五档可控双语思考服务。
+
+\backmattersection{参考文献}
+
+\begin{enumerate}
+\item Y.\ Sun et al. Retentive Network: A Successor to Transformer for Large Language Models.
+arXiv:2307.08621, 2023. \url{https://arxiv.org/abs/2307.08621}
+\item S.\ Yang et al. Gated Linear Attention Transformers with Hardware-Efficient Training.
+arXiv:2312.06635, 2023. \url{https://arxiv.org/abs/2312.06635}
+\item S.\ Yang, J.\ Kautz, A.\ Hatamizadeh. Gated Delta Networks: Improving Mamba2 with Delta Rule.
+arXiv:2412.06464, 2024. \url{https://arxiv.org/abs/2412.06464}
+\item S.\ Hu et al. MiniCPM: Unveiling the Potential of Small Language Models with Scalable
+Training Strategies (Warmup-Stable-Decay). arXiv:2404.06395, 2024. \url{https://arxiv.org/abs/2404.06395}
+\item L.\ B.\ Allal et al. SmolLM2 / SmolTalk: When Smol Goes Big. HuggingFaceTB, 2024--2025.
+\item N.\ Shazeer. GLU Variants Improve Transformer (SwiGLU). arXiv:2002.05202, 2020.
+\item J.\ Su et al. RoFormer: Enhanced Transformer with Rotary Position Embedding. arXiv:2104.09864, 2021.
+\end{enumerate}
+
+\startappendix
+\section{附录 A：已发布权重与 SHA-256 校验清单}
+
+两个公开权重仓库均已收录至 Hugging Face 集合
+\href{https://huggingface.co/collections/Ayaka157/retnet-05b-from-scratch-training-line-6afc5fe4007c9acacd1cb52f}{RetNet-0.5B from-scratch training line}。
+表~\ref{tab:sha}~列出全部本地归档里程碑（\file{D:/RetNet-backups/retnet_v2/RESUME_MANIFEST.json}）的 SHA-256 校验摘要。
+
+\begin{reporttable}{SWA-RetNet-v2 与「汐 / Tide」归档里程碑与 SHA-256 校验值。}
+\label{tab:sha}
+\footnotesize\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{里程碑} & \textbf{步数 / 指标} & \textbf{SHA-256（前 16 位）} & \textbf{公开 HF 仓库 / 用途} \\
+\midrule
+\code{tokenizer_32k.json} & 32{,}768 词表 & \code{7e304040fd8e42bd} & 共享中英双语 BPE 分词器 \\
+\code{milestone_wsd_stable_2k} & 18k / 2.7649 & \code{4201a899b3f82add} & 本地归档（含 FP32 AdamW/RNG） \\
+\code{milestone_base_4k} & 20.8k / 2.6035 & \code{8e4dcfe1cce0a910} & \code{Ayaka157/SWA-RetNet-v2-0.5B-Base} \\
+\code{sft_4k/stage2_final} & 1.4k / 1.9534 & \code{2d75c6ce17c5a9d4} & SFT v2 历史对比参考 \\
+\textbf{\code{milestone_sft_v3_tide}} & \textbf{5.6k / 1.7677} & \textbf{\code{a87f34ce85fb6dc1}} & \textbf{\code{Ayaka157/SWA-RetNet-v2-0.5B-Tide}} \\
+\bottomrule
+\end{tabular}
+\end{reporttable}
+
+\section{附录 B：复现与核验命令}
+
+核心代码路径：模型实现 \file{retnet_hf/modeling_retnet_v2.py}、纯 PyTorch WY 内核 \file{retnet_hf/delta_kernel.py}、预训练脚本 \file{scripts/retnet_v2/train_v2.py}、SFT v3 数据构建 \file{scripts/retnet_v2/build_sft_v3.py}、SFT v3 训练 \file{scripts/retnet_v2/train_sft_v3.py}、上下文评测 \file{scripts/retnet_v2/eval_context_v2.py} 以及推理服务 \file{serve/v2_runtime.py}。核心回归测试（226 passed, 1 skipped）命令如下：
+
+\begin{lstlisting}[language=PowerShell]
+pytest tests/test_retnet_v2.py tests/test_sft_v3_tide.py \
+       tests/test_serve_dual_model.py tests/test_play_accounts.py \
+       tests/test_play_titles.py -q
+\end{lstlisting}
+
+本报告全部矢量插图由 \file{docs/latex/makefigs_tide.py} 直接从归档日志生成；中英两版 PDF 分别在 \file{docs/latex/zh/} 与 \file{docs/latex/en/} 下以 XeLaTeX 编译两遍产出。
