@@ -14,6 +14,6 @@ the liveness/guard hooks added by the 2026-10 repair round. Source package (trac
 | `retention_fast.py`, `fused_ce.py` | closed-form chunkwise kernel; fused cross-entropy (interlocked off by default) |
 | `gla_kernel.py`, `gla_train_patch.py` | optional GLA-S gate probe — not used by any released checkpoint |
 
-Canonical status: **live**, part 2 of 10. Version: hf v2. **Training runs on rented AutoDL GPU
-instances**, launched from the repo root with `run_task.py`; the local machine does not train the model.
-See [`../docs/TRAINING.md`](../docs/TRAINING.md) and [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
+Canonical status: **live**, part 2 of 10. Includes both `modeling_retnet_v2.py` (current 513M SWA-RetNet-v2)
+and `modeling_retnet.py` (legacy v21). Multi-GPU training runs from the repo root via `scripts/retnet_v2/`
+or `run_task.py`. See [`../docs/TRAINING.md`](../docs/TRAINING.md) and [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).

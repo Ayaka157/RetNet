@@ -19,12 +19,7 @@ part has exactly one canonical directory and one version; anything not on this m
 | 10 | History | `archive/` | immutable | evidence only |
 | — | Chat prompt encoder | `play_v2.py` (root) | v2 | live, used by `serve/` |
 
-**Where training runs.** Parts 2–4 form the training path, and that path executes on **rented AutoDL GPU
-instances** (2 × RTX PRO 6000 ¥13.97/h, 1 × 3090 ¥1.48/h, no-GPU ¥0.10/h for upload/transfer). The
-canonical workflow is: CPU/local data build (`scripts/`) → stage packs/code/model to the instance →
-`run_task.py --config tasks/<run>.json` → gate evaluation + export on the instance → pull checkpoints and
-the small log/summary set → stop the instance → serve the chat model locally (`serve/` on the local
-RTX 3070). The local machine is dev + inference only; it is not where the 0.5B model is trained.
+**Where training runs.** Parts 2–4 form the training path, executed on multi-GPU Linux nodes (2× RTX PRO 6000, DDP, BF16). The local workstation (RTX 3070 8 GB) is used for development, unit tests, local evaluation, and serving (`serve/`).
 
 ## 1. Code parts
 
@@ -71,9 +66,9 @@ Curated flat set plus exactly two sub-pipelines. Owner: code-mainline.
 | `check_export_gamma.py` | free CPU audit of a RetNet export's decay: fails a claimed 16k model with no retained γ path |
 | `eval_holdout.py`, `eval_chat_hf.py`, `capability_eval.py` | older evaluators (superseded by `scripts/repair/plan_eval.py` for the criterion) |
 | `export_figures.py`, `plot_training_status.py` | regenerate `figures/` from logs |
-| `scripts/repair/` | repair pipeline: `plan_build_data.py`, `plan_surgery.py`, `plan_verify.py`, `plan_freeze.py`, `plan_eval.py`, `plan_analyze.py`, `gla_*`, `common_*`, `verify_*` |
-| `scripts/longctx/` | long-context pipeline: `build_longctx_data.py`, `calibrate_gamma.py`, `longctx_eval.py`, `chat_val.py`, `build_needle_data.py`, `needle_probe.py` |
-| `setup_autodl_clone_ssh.ps1` | remote-instance SSH alias setup (the only `scripts/linux/` survivor, kept flat) |
+| `scripts/retnet_v2/` | SWA-RetNet-v2 & Tide SFT v3 pipeline: ablation, data builders, DDP trainers, context & comparison evaluators |
+| `scripts/repair/` | legacy v21 repair pipeline: data build, surgery, verify/audit, freeze, criterion evaluator, GLA probes |
+| `scripts/longctx/` | legacy v21 long-context pipeline: within-doc pack builder, γ calibration, gate evaluator, chat-val, needle packs |
 
 The rest of the old `scripts/linux/` set (remote launch/watchdog/chain helpers) and the `_*.py` one-off
 probes are archived under `archive/20261028_reorg/scripts_legacy/` (linux helpers under
@@ -147,18 +142,7 @@ gitignored, so those READMEs are not tracked.
 
 ## 4. History part
 
-`archive/` — immutable evidence. Never a runtime path.
-
-| Path | Content |
-| --- | --- |
-| `archive/20261028_reorg/` | this reorganisation: `PLAN.md`, `INDEX.md` (ledger), `reports/`, and buckets `snapshots/` (the two 2026-10-24 trees), `legacy_root/`, `legacy_dir/`, `kaggle/`, `research/`, `papers/`, `hf_cache/`, `code_legacy/`, `scripts_legacy/`, `checkpoints_legacy/`, `data_legacy/`, `logs_legacy/` |
-| `archive/20261028_recover/` | rescue of three old AutoDL machines: `MANIFEST.md`, `RECIPES.md`, downloaded bundles/extracted trees |
-| `archive/20261028_longctx_pull/` | pulled long-context artefacts, `models/` copies of `retnet_500m_repair_heldout` and `longctx_16k` |
-| `archive/20261019_3090_recover/`, `archive/20261019_instance_pull/` | earlier instance recoveries (272M/0.5B era) |
-| `archive/20261020_Submit/`, `archive/kaggle/`, `archive/data/`, `archive/crash/`, `archive/logs_scratch/`, `archive/retnet_hf_fp16/` | earlier snapshots/submissions, TPU notebooks, relocated data, crash dumps, fp16 fork |
-| `archive/20261028_reorg/{research,papers,kaggle,legacy_dir,legacy_root,hf_cache}/` | the early-era trees swept out this round: `research/` (research notes), `Papers/`, `Kaggle/` (TPU runs), `legacy/` (superseded code + first handwritten snapshot), old root `train.py`/`play.py`, `hf_cache/` |
-| `archive/20261028_reorg/snapshots/` | the two audited 2026-10-24 trees (`20261024_Submit_pre-audit/`, `20261024_verification/`) — evidence only, never a runtime path |
-| `archive/_undo/`, `archive/INDEX.md`, `archive/MANIFEST.baseline.sha256`, `archive/logs_bundle.tgz` | undo scripts, relocation ledger, pre-move hash baseline, old log bundle |
+Local historical snapshots live outside git under `archive/` and `docs/archive/` (gitignored, never runtime paths).
 
 ## 5. Root files
 

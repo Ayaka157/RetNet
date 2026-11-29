@@ -1,8 +1,0 @@
-GO/NO-GO line — signed by the Lead 2026-10-28 01:33
-  G0.0  R ≈ 70.5 (>=60)                                    -> PASS, cap = 60
-  G0.1  data audit 50/50 PASS                             -> PASS
-  G0.2  instance pytest 84/84                             -> PASS
-  G0.3  C-end export 365 keys/20 gamma/0 prefixed, 100%   -> PASS
-  G1    candidate C1 cost +0.0243 (<=+0.10), fp32 gamma   -> PASS
-  G1    R16 = 1.66 it/s (>=1.25), peak 83.1 GiB (<=88)    -> PASS
-RESULT: GO — launch tasks/longctx_run.json (13,000 steps), lr 2e-5->2e-6, A1 7,000 / A2 4,500 / A3 1,500.

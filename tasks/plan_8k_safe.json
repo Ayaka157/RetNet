@@ -19,5 +19,5 @@
   "save_steps": 1000,
   "eval_steps": 1000,
   "val_dir": "data_cache/longctx8k/val_8k_flat",
-  "notes": "Safe 8k route: v21.3 + frozen C1_8k (gamma .9999), 70% within-doc long /20% pretrain /10% chat, 13k steps = 0.852B tokens, then 1k 2k repair. Run the rate/gamma/baseline probe first; hard stop if 2k or chat gates fail. Reduced from 13k to 12k for the 88.12 CNY session; 0.786B tokens."
+  "notes": "Safe 8k route: v21.3 + frozen C1_8k (gamma .9999), 70% within-doc long /20% pretrain /10% chat, 12k steps = 0.786B tokens, then 1k 2k repair."
 }

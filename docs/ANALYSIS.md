@@ -308,7 +308,7 @@ C-end 3/18, v21.2 5/18, product 3–6/18). The metric is orthogonal to the user-
 - **What actually fixes chat UX, in order of cost-effectiveness:** (1) ship the concise preset as the
   default system prompt (free; measured 94 % → 17–33 % cap-hit on the same model); (2) add a behavioural gate
   to CI (free); (3) rebuild the SFT set — prompt-aligned rows only, cap/filter long replies, strip or budget
-  `<think>`, add explicit termination and concise targets, then SFT/DPO ≈ 5–10k steps (≈ ¥40–80);
+  `<think>`, add explicit termination and concise targets, then SFT/DPO ≈ 5–10k steps (~1–2 h on 2×PRO 6000);
   (4) treat knowledge/arithmetic as a scale limit, not an SFT problem.
 
 ---
@@ -461,7 +461,7 @@ not be presented as one.
 2. **Retrieval-targeted supervision at real scale.** The only attempt (0.098 B tokens, 3 epochs, 2,000 rows)
    gave Δ +0.006 vs null and item_acc 0. The logged plan is ≥ 10 × the pilot data (≥ 20k needle rows,
    multiple needles, varied templates/positions) and **20k–50k steps @16k = 1.3–3.3 B tokens**. At the
-   measured 1.66 it/s and ¥13.97/h that is ≈ **¥47–117** training, plus gates. Gate every ~5k steps on the
+   measured 1.66 it/s that is ≈ **3.4–8.4 h** of training on 2×PRO 6000, plus gates. Gate every ~5k steps on the
    null-arm Δ and item_acc ≥ 0.2; do not accept a needle number without its null arm.
 3. **Binding, not only decay.** The evidence says a long γ is necessary but not sufficient. Either the
    retrieval objective must be strong enough to learn the read/write binding, or an architectural
@@ -502,33 +502,30 @@ positional-flatness check on every "long-tail" claim; a null-arm `item_acc` chec
 
 ---
 
-## 6. What would actually move the ability (ordered, with logged cost estimates)
+## 6. What would actually move the ability (ordered, with compute estimates)
 
-| # | Action | Cost (logged rates) | Expected effect | Gate |
+| # | Action | Compute effort | Expected effect | Gate |
 | --- | --- | --- | --- | --- |
-| 1 | **Make the concise preset the serving default**; keep 384/512 caps but show preset first | ¥0 | own benchmark: same model 94 % → 17–33 % cap-hit; 83 % → 6–11 % unclosed think | behavioural suite in CI |
-| 1b | **A/B the historical `v15b_ep3` export as the chat product model, with a concise default prompt** | ¥0 | with concise prompt ep3 1/18 cap-hit vs product 6/18, chat-val 0.28 nat better; but default bench 0.092 vs 0.165 and older lineage | behavioural suite + user preference |
-| 2 | **Add the behavioural suite to the repo's verification** (`logs/analysis/chat_bench.py`, prompots/suites) | ¥0, ~10 min CPU/GPU | makes chat regressions visible; stops quoting chat-val as chat quality | suite thresholds |
-| 3 | **Chat data surgery + brevity/termination SFT**: prompt-aligned rows only, cap/filter long replies, strip or budget `<think>`, explicit terminate/answer targets; 5–10k steps @2k from v21.1-chat | data build free/local; 10k steps ≈ 2 h on 2×PRO 6000 ≈ **¥28** + eval ≈ **¥40–80** | fixes default style/length; some correctness via cleaner answers; must watch held-out trade | chat-val ≤ 2.26, cap-hit ≤ 20 %, answer-rate ≥ 80 %, held-out ≤ +0.05 |
+| 1 | **Make the concise preset the serving default**; keep 384/512 caps but show preset first | local / instant | own benchmark: same model 94 % → 17–33 % cap-hit; 83 % → 6–11 % unclosed think | behavioural suite in CI |
+| 1b | **A/B the historical `v15b_ep3` export as the chat product model, with a concise default prompt** | local | with concise prompt ep3 1/18 cap-hit vs product 6/18, chat-val 0.28 nat better; but default bench 0.092 vs 0.165 and older lineage | behavioural suite + user preference |
+| 2 | **Add the behavioural suite to the repo's verification** (`logs/analysis/chat_bench.py`, prompts/suites) | local, ~10 min CPU/GPU | makes chat regressions visible; stops quoting chat-val as chat quality | suite thresholds |
+| 3 | **Chat data surgery + brevity/termination SFT**: prompt-aligned rows only, cap/filter long replies, strip or budget `<think>`, explicit terminate/answer targets; 5–10k steps @2k from v21.1-chat | data build local; 10k steps ≈ 2 h on 2×PRO 6000 | fixes default style/length; some correctness via cleaner answers; must watch held-out trade | chat-val ≤ 2.26, cap-hit ≤ 20 %, answer-rate ≥ 80 %, held-out ≤ +0.05 |
 | 4 | **Optional DPO/ORPO on concise-vs-verbose pairs** | similar to (3) | length/style beyond SFT | same + preference win-rate |
-| 5 | **Long-context: freeze γ + retrieval SFT** ≥ 10× pilot data (≥ 20k needle rows), 20k–50k steps @16k from v21.2 | 20k steps ≈ 3.35 h ≈ **¥47** train; 50k ≈ 8.4 h ≈ **¥117** + eval | first honest test of "can 0.5B learn retrieval?"; null-arm Δ and item_acc are decisive | null-arm Δ ≥ +0.02, item_acc ≥ 0.2; 2k ≤ +0.10 |
-| 6 | **Tier-1 long-doc re-pull** (≥ 0.6 B new ≥16k tokens) | +¥100 envelope per PLAN_v2 | more long-range LM signal; needed if (5) plateaus on data | by-pos slope, two-arm |
-| 7 | **Architecture (GLA-S / selection)** only if (5) plateaus with item_acc > 0 but low | ≈ ¥5–15 for first rungs (plan) | adds a learned selection path | GC0 identity, then retrieval gates |
-| 8 | **32k** | after (5) works; Tier 1/2 | — | 16k retrieval first |
+| 5 | **Long-context: freeze γ + retrieval SFT** ≥ 10× pilot data (≥ 20k needle rows), 20k–50k steps @16k from v21.2 | 20k steps ≈ 3.35 h; 50k ≈ 8.4 h on 2×PRO 6000 | first honest test of "can 0.5B learn retrieval?"; null-arm Δ and item_acc are decisive | null-arm Δ ≥ +0.02, item_acc ≥ 0.2; 2k ≤ +0.10 |
+| 6 | **Additional long-doc corpus** (≥ 0.6 B new ≥16k tokens) | data rebuild + stage run | more long-range LM signal; needed if (5) plateaus on data | by-pos slope, two-arm |
+| 7 | **Architecture (GLA-S / selection)** only if (5) plateaus with item_acc > 0 but low | probe runs + main stage | adds a learned selection path | GC0 identity, then retrieval gates |
+| 8 | **32k** | after (5) works | — | 16k retrieval first |
 | 9 | **Knowledge/arithmetic/code** | scale limit at 0.5 B/20k vocab | not fixable by more of this SFT; would need a larger model or much more diverse data | state as limit, not a task |
 
-The ordering matters: (1)–(2) are free and fix the majority of the user-visible chat complaint; (5) is the
-only experiment that can answer the 16k question, and it is ≈ ¥50–120 — cheaper than the last round because
-it does not need a new data pull. The balance after the last round was ≈ ¥18, so anything beyond (1)–(2)
-needs a recharge decision.
+The ordering matters: (1)–(2) are local and fix the majority of the user-visible chat complaint; (5) is the
+only experiment that can answer the 16k question on this architecture without a new data pull.
 
-**Free fixes applied 2026-10-29:** the play page now defaults to the concise system prompt (the same model
+**Local fixes applied 2026-10-29:** the play page now defaults to the concise system prompt (the same model
 goes 17/18 → 3–6/18 cap-hits and 16/18 → 1–2/18 unclosed think on the local suite), remembers the user's
 edits, and exposes "清空" to restore no-instruction; the canonical regression checks live in
 `scripts/chat_behaviour_suite.py` (cap-hits / unclosed think / stop reasons / length) and
-`scripts/check_export_gamma.py` (fails a "16k" export with no retained decay path). Both are documented in
-`RUNBOOK.md` §4b; no training, no GPU rental. The page is read per request, so a browser refresh picks the
-change up without restarting the service; the 16k export is deliberately **not** served.
+`scripts/check_export_gamma.py` (fails a "16k" export with no retained decay path). Both run locally without
+training; the 16k export is deliberately **not** served.
 
 ---
 
@@ -557,8 +554,6 @@ match where the raw file exists (2.4885, 2.5524, 2.5942, 0.0978, 2.2573 partiall
   single RTX 3070, and the needle eval uses 180 items/length (the official gate used 360; the local 16k
   C-end value 0.108 vs official 0.100 is within its ±0.02 binomial error). The distance curve is robust
   because the effect size (0.95 → chance) is enormous.
-- **Budget documentation is internally inconsistent** (repair "≈¥70" is the remaining balance / last
-  segment, log-derived spend ≈ ¥254; see §8). This does not affect the ability conclusions.
 
 **What would change the conclusions:** a frozen-γ retrieval run that reaches null-arm Δ ≥ +0.02 and
 item_acc ≥ 0.2 would falsify "binding is missing at 0.5 B"; a chat SFT/DPO run that fixes default
@@ -592,10 +587,7 @@ changes a headline result, but several are load-bearing for the interpretation a
    and **no head with w(16k) ≥ 0.1**, which is the stronger and more important fact.
 7. `docs/RESULTS.md` §7: paths for the long-context evidence are wrong (`logs/longctx/` does not contain
    `gates_final.json` / `longctx_eval.jsonl`; they are in `archive/20261028_longctx_pull/logs/longctx/`).
-8. `docs/RESULTS.md` §6 budget: "repair ≈ ¥70" is the remaining balance / last segment, not the repair
-   spend (log-derived ≈ ¥254 for the 18.17 h instance day); the long-context "≈¥59" is ≈ ¥33 training +
-   ≈ ¥3 post-eval by the log timestamps. Recheck the whole budget table or label it as a planning envelope.
-9. `docs/RESULTS.md` §2 needle table mixes aggregations: baseline "0.1000" is item-weighted while v21.2
+8. `docs/RESULTS.md` §2 needle table mixes aggregations: baseline "0.1000" is item-weighted while v21.2
    "0.0978" is the language-equal endpoint; use one column and keep the null arm.
 10. Two copies of the long-context `RESULT.md` exist; the one under `archive/20261028_longctx_pull/docs/` is
     a stale "in progress" version. Point readers at `docs/archive/plans-2026-10/long_context/RESULT.md`.
@@ -727,7 +719,7 @@ $py = 'C:\Tools\Miniconda3\envs\AI\python.exe'
 ```
 
 The official evaluator appends JSON records to the `--out` file; the chat scripts print per-generation lines
-and write one JSON record each. Total local cost: ¥0 (RTX 3070), ≈ 25 min long-context + ≈ 35 min chat.
+and write one JSON record each. Total local runtime (RTX 3070): ≈ 25 min long-context + ≈ 35 min chat.
 
 ## Appendix C — one-paragraph answer to each original question
 
@@ -743,8 +735,8 @@ and write one JSON record each. Total local cost: ¥0 (RTX 3070), ≈ 25 min lon
   The model's only measurable retrieval is a ~0.1–0.4k-token copy window; at 16k it is at chance, exactly
   like the baseline.
 - *"What is the one thing to do next?"* — For chat, ship the concise preset as the default and add the
-  behavioural suite (free). For long context, the cheapest decisive experiment is γ-frozen retrieval SFT
-  (≈ ¥50–120); do not fund 32k before it.
+  behavioural suite. For long context, the minimal decisive experiment is γ-frozen retrieval SFT
+  (≈ 3.4–8.4 h on 2×PRO 6000); do not attempt 32k before it.
 
 
 

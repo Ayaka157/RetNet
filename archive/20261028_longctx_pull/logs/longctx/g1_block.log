@@ -1,7 +1,0 @@
-2026-10-28T00:45:18+08:00 [g1] staging done; starting first-hour block
-2026-10-28T00:45:55+08:00 [g1] C-end dev criterion exit=1 :: AssertionError: blocks.0.msr.gamma fp32 reload mismatch
-2026-10-28T00:46:31+08:00 [g1] C1 cost exit=1 :: AssertionError: blocks.0.msr.gamma fp32 reload mismatch
-2026-10-28T00:47:08+08:00 [g1] C3 cost exit=1 :: AssertionError: blocks.0.msr.gamma fp32 reload mismatch
-2026-10-28T00:47:10+08:00 [g1] selected C1 -> checkpoints/longctx/base_g16k
-2026-10-28T01:01:23+08:00 [g1] rate gate done: {  "eager": {   "exit": 1,   "rate_it_s": null,   "max_memory_gib": null,   "wall_s": 12.5,   "log": "logs/longctx/probe_eager.log"  },  "compiled": {   "exit": 0,   "rate_it_s": 1.66,   "max_memory_gib": null,   "wall_s": 840.7,   "log": "logs/longctx/probe_compiled.log"  } }
-2026-10-28T01:01:23+08:00 [g1] BLOCK DONE free=33G

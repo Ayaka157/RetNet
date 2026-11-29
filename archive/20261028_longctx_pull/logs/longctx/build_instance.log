@@ -1,9 +1,0 @@
-[chain] mixes 2026-10-27T21:23:12+08:00
-[mixes] L1 rows=13,053  replay shards=46
-[mixes] mixA1: rows=14,503 (L1 13,053 / replay 1,450) single-doc=90.0021% -> /root/autodl-tmp/RetNet/data_cache/longctx/mixA1
-[mixes] mixA2: rows=21,755 (L1 13,053 / replay 8,702) single-doc=60.0000% -> /root/autodl-tmp/RetNet/data_cache/longctx/mixA2
-[chain] valpacks 2026-10-27T21:23:18+08:00
-[valpacks] (100, 16385) int16 -> /root/autodl-tmp/RetNet/data_cache/longctx/val_16k_flat
-[chain] chatslice 2026-10-27T21:23:18+08:00
-[chatslice] rows=32,725 valid=536,204,454 dropped=5,329 reply_share=66.9327% -> /root/autodl-tmp/RetNet/data_cache/longctx/chat16k
-[chain] BUILD_OK 2026-10-27T21:23:23+08:00

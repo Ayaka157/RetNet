@@ -1,1 +1,0 @@
-{"tag": "lc_final_chatval", "model": "checkpoints/longctx/run1", "chat_val": 2.619307, "windows": 833, "tokens": 1705984, "seconds": 13.1, "metric": "plain_ce"}

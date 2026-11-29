@@ -367,9 +367,11 @@ def summarize_results(name: str, results: List[Dict], scaling: Dict) -> Dict:
 
 
 def main():
+    import os
     device = "cuda" if torch.cuda.is_available() else "cpu"
     cases = build_benchmark_cases()
-    tok_v2 = Path(r"D:\RetNet-backups\retnet_v2\tokenizer_32k.json")
+    v2_root = Path(os.environ.get("RETNET_V2_ROOT", str(ROOT / "checkpoints" / "retnet_v2")))
+    tok_v2 = v2_root / "tokenizer_32k.json"
     tok_v21 = ROOT / "data_cache/chat_pack_v13/bpe_tokenizer.json"
 
     report = {
@@ -379,12 +381,12 @@ def main():
     }
     report["models"]["swa_retnet_v2_stage2"] = eval_v2_model(
         "SWA-RetNet-v2 (stage2_final)",
-        Path(r"D:\RetNet-backups\retnet_v2\milestone_sft_4k\stage2_final"),
+        v2_root / "milestone_sft_4k/stage2_final",
         tok_v2, cases, device,
     )
     report["models"]["swa_retnet_v2_stage1"] = eval_v2_model(
         "SWA-RetNet-v2 (stage1_best)",
-        Path(r"D:\RetNet-backups\retnet_v2\milestone_sft_4k\stage1_best"),
+        v2_root / "milestone_sft_4k/stage1_best",
         tok_v2, cases, device,
     )
     report["models"]["v21_3_chat"] = eval_v21_model(

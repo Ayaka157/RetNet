@@ -9,6 +9,7 @@ Run:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Dict, List
 
@@ -18,7 +19,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-BACKUP = Path(r"D:\RetNet-backups\retnet_v2")
+BACKUP = Path(os.environ.get("RETNET_V2_LOG_DIR", str(ROOT / "logs" / "retnet_v2_archive")))
 LOGS = ROOT / "logs" / "retnet_v2"
 OUT_DIR = Path(__file__).resolve().parent / "figures" / "tide_v3"
 OUT_DIR.mkdir(parents=True, exist_ok=True)

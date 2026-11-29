@@ -66,18 +66,17 @@ and a narrow 2k operational ceiling.
 
 Rather than spending additional compute patching \code{v21}, we designed and trained a new 513M
 model family from scratch: \textbf{SWA-RetNet-v2}, paired with its bilingual chat checkpoint
-\textbf{Tide} (Chinese name: 汐, SFT v3). The engineering objective was constrained by real hardware:
-all cloud training had to fit inside a fixed multi-session budget on 2$\times$ RTX PRO 6000 GPUs
-(16.72 CNY/h) while keeping an untouched emergency reserve, and the resulting 4k-context model had
-to run comfortably on a single local 8 GB RTX 3070 alongside the legacy \code{v21.3-chat} baseline
-for side-by-side comparison.
+\textbf{Tide} (Chinese name: 汐, SFT v3). All multi-GPU training ran on 2$\times$ RTX PRO 6000 GPUs
+(DDP, BF16 autocast with FP32 master weights), and the resulting 4k-context model runs comfortably
+on a single local 8 GB RTX 3070 alongside the legacy \code{v21.3-chat} baseline for side-by-side
+comparison.
 
 This report records the complete end-to-end engineering ledger of SWA-RetNet-v2 and Tide: the hybrid
 Delta-Retention + Local SWA architecture (Section~\ref{sec:arch}), pretraining dynamics across 2k
 WSD Stable and 4k Decay stages (Section~\ref{sec:pretrain}), the post-training failure audit that
 motivated SFT v3 and Tide's 5-mode thinking design (Section~\ref{sec:sft}), quantitative context,
 memory, behavioral, and $O(1)$ scaling evaluations (Section~\ref{sec:eval}), the local serving
-stack and compute budget (Section~\ref{sec:serve}), and an explicit accounting of remaining
+stack and compute profile (Section~\ref{sec:serve}), and an explicit accounting of remaining
 limitations (Section~\ref{sec:limits}).
 
 \section{Architecture: SWA-RetNet-v2 (513M)}
@@ -202,15 +201,15 @@ tokens: \code{0:<|pad|>}, \code{1:<|bos|>}, \code{2:<|eos|>}, \code{3:<|im_start
 dedicated single tokens enables zero-overhead logit masking in \code{off} mode and exact state
 tracking for runtime thinking-budget enforcement.
 
-\section{Pretraining: Gate 0 Ablation, 2k WSD Plateau, and 4k Annealing}
+\section{Pretraining: Architecture Ablation, 2k WSD Plateau, and 4k Annealing}
 \label{sec:pretrain}
 
-\subsection{Gate 0 Local Architecture Ablation}
+\subsection{Local Architecture Ablation}
 
-Before spending cloud GPU compute, we ran local 4-layer ablations via
+Before launching multi-GPU training, we ran local 4-layer ablations via
 \file{scripts/retnet_v2/ablation_gate0.py}, comparing four mixers—vanilla scalar RetNet, scalar GLA-S, pure Gated Delta-Retention, and
 \code{swa_retnet}—on synthetic Overwrite-MQAR (multi-query associative recall with fact overwrites
-beyond the local SWA window) and condition-to-choice selection. Under the 600-step Gate 0
+beyond the local SWA window) and condition-to-choice selection. Under the 600-step
 convergence run (\code{seq=128}, $W{=}32$), \code{swa_retnet} reached loss \textbf{0.459}, MQAR
 \textbf{99.7\%}, and overwrite accuracy \textbf{100.0\%}, decisively separating from legacy
 \code{retnet_vanilla} (loss 1.498, MQAR 37.4\%, overwrite 49.5\%) and \code{gla_s} (loss 2.434,
@@ -554,7 +553,7 @@ persistent decode cache remains fixed at \textbf{14.79 MiB}—lower peak VRAM at
 \label{fig:o1}
 \end{figure}
 
-\section{Serving System, Runtime Guardrails, and Compute Ledger}
+\section{Serving System, Runtime Guardrails, and Compute Profile}
 \label{sec:serve}
 
 \subsection{Dual-Model Play UI and Runtime Guardrails}
@@ -577,28 +576,28 @@ user-facing reply. Unit tests (\code{_PrematureEosInThinkModel} in
 \file{tests/test_serve_dual_model.py}) and live SSE checks verify 100\% closed \code{<think>} blocks.
 \end{itemize}
 
-\subsection{Cloud Compute and Cost Accounting}
+\subsection{Training Compute Profile}
 
-All paid cloud runs executed on 2$\times$ RTX PRO 6000 GPUs (16.72 CNY/h) and were cleanly shut
-down after SHA-256-verified backup to local disk (\file{D:/RetNet-backups/retnet_v2/}).
-Table~\ref{tab:budget} summarizes the end-to-end training wall-clock and approximate compute cost.
+All multi-GPU pretraining and SFT runs executed in DDP on 2$\times$ RTX PRO 6000 GPUs (96 GB each,
+BF16 autocast with FP32 master AdamW), with SHA-256 verification on all exported checkpoints.
+Table~\ref{tab:compute} summarizes training steps, scale, wall-clock duration, and steady-state
+throughput across stages.
 
-\begin{reporttable}{End-to-end training wall-clock and approximate cloud compute cost (2$\times$ RTX PRO 6000, 16.72 CNY/h).}
-\label{tab:budget}
+\begin{reporttable}{End-to-end training compute profile (2$\times$ RTX PRO 6000 DDP, 262{,}144 tokens/step).}
+\label{tab:compute}
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-\textbf{Stage} & \textbf{Steps} & \textbf{Tokens / Rows} & \textbf{Train Wall} & \textbf{Est.\ Cost (CNY)} \\
+\textbf{Stage} & \textbf{Steps} & \textbf{Tokens / Rows} & \textbf{Wall} & \textbf{Throughput} \\
 \midrule
-Gate 0 local ablation (RTX 3070) & 600 & synthetic & local & 0 \\
-Pretrain 3A (2k WSD Stable) & 18{,}000 & 4.719B tok & 15.41 h & $\approx 258$ \\
-Pretrain 3B (4k WSD Cosine Decay) & 2{,}800 & 0.734B tok & 2.40 h & $\approx 40$ \\
-SFT v2 (Stage 1 + Stage 2) & 2{,}900 & 67{,}749 rows & 2.39 h & $\approx 40$ \\
-\textbf{SFT v3 — Tide (Tier C+)} & \textbf{5{,}600} & \textbf{132{,}919 rows} & \textbf{4.58 h} & \textbf{$\approx 77^\dagger$} \\
+Local ablation (RTX 3070) & 600 & synthetic & local & --- \\
+Pretrain 3A (2k WSD Stable) & 18{,}000 & 4.719B tok & 15.41 h & 85.8k tok/s \\
+Pretrain 3B (4k WSD Cosine Decay) & 2{,}800 & 0.734B tok & 2.40 h & 85.7k tok/s \\
+SFT v2 (Stage 1 + Stage 2) & 2{,}900 & 67{,}749 rows & 2.39 h & 86.2k tok/s \\
+\textbf{SFT v3 — Tide} & \textbf{5{,}600} & \textbf{132{,}919 rows} & \textbf{4.58 h} & \textbf{85.9k tok/s} \\
 \midrule
-\textbf{Total training compute} & \textbf{29{,}300} & --- & \textbf{24.78 h} & \textbf{$\approx 415^\dagger$} \\
+\textbf{Total multi-GPU training} & \textbf{29{,}300} & --- & \textbf{24.78 h} & --- \\
 \bottomrule
 \end{tabular}
-\tabnote{$^\dagger$Excluding data-build/backup overhead (~1.2 h in SFT v3, bringing the SFT v3 session total to $\approx 96$ CNY within the 110 CNY budget; the 200 CNY emergency reserve was never touched).}
 \end{reporttable}
 
 \section{Limitations and Future Work}
@@ -625,7 +624,7 @@ verified math + trigger precision is the natural next alignment stage.
 \end{enumerate}
 
 Because \code{milestone_wsd_stable_2k} (peak LR $6\times 10^{-4}$, full FP32 AdamW/RNG states) is
-preserved off-instance, future budget can seamlessly extend pretraining from 4.72B to 15--30B+
+preserved, future iterations can seamlessly extend pretraining from 4.72B to 15--30B+
 tokens without cosine-restart degradation, followed by 8k/16k WSD annealing and a targeted Tide v4
 alignment pass.
 
@@ -663,8 +662,7 @@ Training Strategies (Warmup-Stable-Decay). arXiv:2404.06395, 2024. \url{https://
 
 Both published models are included in the Hugging Face collection
 \href{https://huggingface.co/collections/Ayaka157/retnet-05b-from-scratch-training-line-6afc5fe4007c9acacd1cb52f}{RetNet-0.5B from-scratch training line}.
-Table~\ref{tab:sha} lists SHA-256 checksums of all preserved milestones on local archival storage
-(\file{D:/RetNet-backups/retnet_v2/RESUME_MANIFEST.json}).
+Table~\ref{tab:sha} lists SHA-256 checksums of the released and intermediate milestone weights.
 
 \begin{reporttable}{Preserved SWA-RetNet-v2 and Tide milestone checkpoints and SHA-256 hashes.}
 \label{tab:sha}
@@ -674,7 +672,7 @@ Table~\ref{tab:sha} lists SHA-256 checksums of all preserved milestones on local
 \textbf{Milestone} & \textbf{Step / Metric} & \textbf{SHA-256 (prefix 16)} & \textbf{Public HF / Role} \\
 \midrule
 \code{tokenizer_32k.json} & 32{,}768 vocab & \code{7e304040fd8e42bd} & Shared bilingual BPE \\
-\code{milestone_wsd_stable_2k} & 18k / 2.7649 & \code{4201a899b3f82add} & Local (+FP32 AdamW/RNG) \\
+\code{milestone_wsd_stable_2k} & 18k / 2.7649 & \code{4201a899b3f82add} & Pretrain (+FP32 AdamW) \\
 \code{milestone_base_4k} & 20.8k / 2.6035 & \code{8e4dcfe1cce0a910} & \code{Ayaka157/SWA-RetNet-v2-0.5B-Base} \\
 \code{sft_4k/stage2_final} & 1.4k / 1.9534 & \code{2d75c6ce17c5a9d4} & SFT v2 archival reference \\
 \textbf{\code{milestone_sft_v3_tide}} & \textbf{5.6k / 1.7677} & \textbf{\code{a87f34ce85fb6dc1}} & \textbf{\code{Ayaka157/SWA-RetNet-v2-0.5B-Tide}} \\

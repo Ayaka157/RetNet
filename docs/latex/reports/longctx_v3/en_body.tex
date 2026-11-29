@@ -26,8 +26,7 @@ CE by \textbf{0.0133} (CI [+0.0073, +0.0199]). The model therefore uses distant 
 distant order for document/topic continuity, but it cannot perform exact five-digit retrieval
 beyond its local copy window, and the 8k training did not increase the two-arm context gain.
 The central problem is not "the model ignores context"; it is that the training objective and data
-do not teach content-addressed retrieval, the functional instrument is underpowered, and the
-remaining budget is insufficient for a decisive mixed LM+retrieval experiment.
+do not teach content-addressed retrieval, and the functional instrument is underpowered.
 
 The report also introduces the newest released success model, \textbf{v21.3-chat}, and separates
 it from the 8k lab artifact, which is a long-document adaptation result rather than an effective
@@ -51,8 +50,7 @@ numbers. Second, it explains why the earlier conclusions were partly wrong: the 
 preliminary note described the answer-only run as format bias and the model as context-blind; both
 claims are contradicted by the repository's own controls. Third, it gives a falsifiable diagnosis
 and a costed decision. The short answer is that the current \emph{method} is exhausted, while a
-proven \emph{capability limit} is not established. The remaining budget cannot fund the decisive
-test.
+proven \emph{capability limit} is not established.
 
 \section{Model, data, and evaluation}
 
@@ -268,12 +266,11 @@ useful, but none alone supports a strong capability claim.
 
 \section{Feasibility and decision}
 
-The session budget was 88.12 CNY. The 8k run consumed about 64.7 CNY, leaving about 23.4 CNY
-(1.4 GPU-hours at 16.72 CNY/h). A minimal decisive mixed LM+retrieval attempt is roughly 20,000
-steps at 8k = 1.31 B tokens. At the measured 1.35 iterations/s that is about 4.1 GPU-hours,
-69 CNY, plus at least 0.65 GPU-hours (11 CNY) for gates and export: about 80 CNY, 3.4 times the
-remaining budget and 91\% of the whole session. The full retrieval design (10.14 GPU-hours,
-169.52 CNY) is 1.9 times the session budget. A capability test is therefore not affordable now.
+A minimal decisive mixed LM+retrieval attempt is roughly 20{,}000 steps at 8k = 1.31 B tokens. At
+the measured 1.35 iterations/s on 2$\times$ RTX PRO 6000 that is about 4.1 GPU-hours, plus at least
+0.65 GPU-hours for gates and export (~4.8 GPU-hours total). The full multi-stage retrieval design
+requires roughly 10.14 GPU-hours. Continuing LM-only 8k/16k runs is therefore an inefficient use of
+compute compared with redesigning the architecture and data objective.
 
 This is a cost verdict, not a proof of impossibility. The one run that used retrieval supervision
 reached item-perfect exact retrieval at its trained 16k length, which shows that the architecture
@@ -332,17 +329,15 @@ precise zero. The controlled probe uses one model (longctx\_16k), 80 windows and
 C arm changes topic as well as content, and the D arm uses block shuffling rather than sentence
 shuffling. The 8k run did not have a seed needle baseline under the same command. The answer-only
 result comes from a template-leaked pack and is a template result, not a general retrieval result.
-The budget figures are estimates from the provider rate, not a final invoice. The architecture
-discussion is mechanism-level; no width/depth ablation was run.
+The architecture discussion is mechanism-level; no width/depth ablation was run.
 
 \section{Conclusion}
 
 The project has not shown that a 0.5B RetNet can never learn 8k retrieval. It has shown that the
 executed LM-only recipe does not, that the installed decay is not sufficient, that a fixed
-state beyond 128 tokens is a serious constraint, that the functional evaluator is underpowered,
-and that a decisive retrieval-supervised experiment is not affordable with the remaining 23.4
-CNY. The correct engineering decision is to stop the 8k extension, keep v21.3-chat, label the 8k
-checkpoint as long-document adaptation, and either fund a new capability project or use RAG.
+state beyond 128 tokens is a serious constraint, and that the functional evaluator is underpowered.
+The correct engineering decision is to stop the 8k LM-only extension, keep v21.3-chat, label the 8k
+checkpoint as long-document adaptation, and either pursue an architectural/objective redesign or use RAG.
 
 \backmattersection{References}
 

@@ -53,28 +53,18 @@ Design decisions that are load-bearing (do not change casually):
 
 ## 2. Training stack (`retnet_hf/`)
 
-### 2.1 Where training runs — AutoDL is the training platform
+### 2.1 Training environment
 
-The model is trained on **rented AutoDL GPU instances**, never on the local workstation. The canonical
-pipeline is:
+Large-scale training runs on multi-GPU Linux nodes (2× RTX PRO 6000 96 GB, DDP, BF16); the local workstation (single 8 GB RTX 3070) is used for development, unit tests, small evaluations, and local chat serving (`serve/`).
 
 ```
-CPU/local data build  →  stage packs + code + base model to the instance
-        →  run_task.py --config tasks/<run>.json   (2× RTX PRO 6000, DDP, bf16, chunkwise)
-        →  gate evaluation + export on the instance  →  pull checkpoints + small log set  →  stop instance
-        →  local RTX 3070 serves the chat model (serve/, 127.0.0.1:8077 + cloudflared tunnel)
+CPU data build  →  multi-GPU training (2× RTX PRO 6000, DDP, bf16)
+        →  gate evaluation + export  →  local RTX 3070 serves the chat model (serve/, 127.0.0.1:8077)
 ```
 
-- **Training hardware:** 2 × RTX PRO 6000 96 GB at ¥16.72/h (2026-11-12 price) (the repair and long-context runs);
-  1 × RTX 3090 24 GB at ¥1.48/h for probes; a no-GPU instance at ¥0.10/h for uploads/transfers (its
-  quota is 0.5 CPU core — never tokenise or train there).
-- **Local machine (RTX 3070 8 GB):** development, tests, evaluation of small things, and inference/
-  serving. It is not where the 0.5B model is trained.
-- **Stage-by-stage:** data builders (`scripts/`, CPU-only) → `run_task.py` + `tasks/` (launcher/configs)
-  → `retnet_hf/` (trainer/model/plan) → gate evaluators (`scripts/repair/`, `scripts/longctx/`).
-- Old attempts (local training era, Kaggle TPU runs, 2026-08 generations, `research/`, `legacy/`, old
-  root `train.py`/`play.py`, `hf_cache/`, the audited 2026-10-24 snapshots) are archived history and are
-  not part of this pipeline — see [`DIRECTORY_MAP.md`](DIRECTORY_MAP.md) §4.
+- **Training hardware:** 2× RTX PRO 6000 96 GB for main pretraining and SFT runs; 1× RTX 3090 24 GB for small probes.
+- **Local machine (RTX 3070 8 GB):** development, tests, evaluation, and inference/serving.
+- **Stage-by-stage:** data builders (`scripts/`, CPU-only) → `scripts/retnet_v2/` (current SWA-RetNet-v2) or `run_task.py` + `tasks/` (legacy v21) → `retnet_hf/` (model/trainer) → evaluators.
 
 The launcher/stack itself:
 

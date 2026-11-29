@@ -1,6 +1,6 @@
 # RetNet-0.5B 与 SWA-RetNet-v2（汐 / Tide）
 
-用 PyTorch 从零实现的 RetNet 家族语言模型，在 AutoDL 云端 GPU 上训练，在本机 RTX 3070 上提供对话服务。
+用 PyTorch 从零实现的 RetNet 家族语言模型，基于多卡 DDP 训练，在单张 8 GB GPU（RTX 3070）上提供本地对话服务。
 
 当前主线是 **SWA-RetNet-v2（513M，4k 上下文）** 及其双语对话权重 **汐 / Tide**，用于解决早期 **v21** 标量 RetNet 在长程信息更新与短轮次对话上的结构短板。仓库同时保留 v21 代码与对照服务，可在本地网页顶部直接切换对比。
 
@@ -29,7 +29,7 @@
 宽度         d_model 1280，10 头（head_dim 128，kv_heads 2），SwiGLU 3200，深度可分离卷积 k=4
 词表         32,768 中英双语 BPE（预留单 token 特殊符 8:<|think|>、9:<|/think|>）
 上下文       4,096（2k WSD 稳态预训练 -> 4k 余弦退火）
-推理显存     严格 O(1) 状态 + W=512 局部环形缓存（无全局 KV Cache）
+推理显存     严格 O(1) 状态 + W=512 局部环形缓存（常驻缓存恒定 14.79 MiB，无全局 KV Cache）
 ```
 
 ## 实测结果
@@ -38,14 +38,14 @@
 
 | 权重 | 阶段 | 关键指标 |
 | --- | --- | --- |
-| `milestone_wsd_stable_2k` | 2k 预训练（18k 步，4.72B tok） | 2k 验证 CE 均值 **2.7649**（`en_edu 2.986 / zh_edu 2.984 / zh_hq 3.014 / math 2.075`） |
+| `v2-wsd-2k` | 2k 预训练（18k 步，4.72B tok） | 2k 验证 CE 均值 **2.7649**（`en_edu 2.986 / zh_edu 2.984 / zh_hq 3.014 / math 2.075`） |
 | **SWA-RetNet-v2-0.5B-Base** | 4k 退火（+2.8k 步，5.45B tok） | 4k 验证 CE 均值 **2.6035**（`2.844 / 2.830 / 2.801 / 1.939`）；4k 跨 SWA 窗 `Δ_marginal` EN **+0.0480**，ZH **+0.0332** |
-| `milestone_sft_4k/stage2_final` | SFT v2（双阶段双语对话） | SFT 验证 `dialogue 1.9534`；4k `Δ_marginal` EN **+0.0501**，ZH **+0.0330**；本地评测 **14/14**（旧版 `v21.3-chat` 为 4/14） |
+| `v2-sft-v2` | SFT v2（双阶段双语对话） | SFT 验证 `dialogue 1.9534`；4k `Δ_marginal` EN **+0.0501**，ZH **+0.0330**；本地评测 **14/14**（旧版 `v21.3-chat` 为 4/14） |
 | **SWA-RetNet-v2-0.5B-Tide** | SFT v3（5,600 步，132.9k 条，97.1M 监督 tok） | 验证集 `weighted 1.6366`、**`dialogue 1.7677`**、`tide 1.7376`、`memory 0.0168`、`lm 2.6420`（仅 `+0.032` 漂移）；4k `Δ_marginal` EN **+0.0565**，ZH **+0.0254**；短轮次 6 连切 6/6 零复读；支持 `off/auto/low/medium/high` 5 档思考 |
 
 0.5B 规模下的已知边界（如实说明）：
 - 复杂多步算术、生僻专业推导的精确度仍受 0.5B 参数量限制；Tide 在遇到超出能力的问题时会优先承认不会，并可按约定附带明确标注的脑洞整活回答。
-- 超过 `W=512` 的纯随机数字大海捞针准确率仍偏低；语义级跨窗口多轮信息更新与纠错（1k–2.5k token）可稳定召回。
+- 超过 `W=512` 的纯随机数字大海捞针准确率仍接近随机；语义级跨窗口多轮信息更新与纠错（1k–2.5k token）可稳定召回（14 项横向评测中 SFT v2 为 `14/14`，Tide SFT v3 总计 `9/14` 且 2.5k 深度更新 `2/2`、纠偏 `1/1`、未知拒答 `1/1` 全过）。
 
 ### 旧版路线 — v21 标量 RetNet（2026-10 / 2026-11，归档对照）
 
@@ -61,20 +61,19 @@
 环境要求：Python 3.12，训练与 GPU 推理需 CUDA 环境，单元测试与数据构建 CPU 即可。
 
 ```powershell
-# 本仓库默认解释器
-C:\Tools\Miniconda3\envs\AI\python.exe -m pip install -r requirements.txt
+python -m pip install -r requirements.txt
 
 # 运行核心测试（不要导出 RETNET_FAST_CHUNKWISE 或 RETNET_FUSED_CE）
-C:\Tools\Miniconda3\envs\AI\python.exe -m pytest tests/test_retnet_v2.py tests/test_sft_v3_tide.py tests/test_serve_dual_model.py -q
+python -m pytest tests/test_retnet_v2.py tests/test_sft_v3_tide.py tests/test_serve_dual_model.py -q
 
 # 启动本地双模型试玩服务（127.0.0.1:8077/play/）
 # 默认加载 SWA-RetNet-v2 汐/Tide（4k，5 档思考），可切回 v21.3-chat 对照
-.\serve\start_play.ps1 -NoTunnel
+.\serve\start_play.ps1 -NoTunnel -V2Model <tide权重目录> -V2Tokenizer <tokenizer_32k.json路径>
 .\serve\start_play.ps1 -Status
 .\serve\start_play.ps1 -Stop
 ```
 
-训练在租用的 AutoDL GPU 实例（2×RTX PRO 6000 96 GB，DDP，BF16）上执行；本机 RTX 3070 8 GB 负责开发、测试、本地评测与对话服务。SWA-RetNet-v2 预训练、SFT v3 数据构建与训练脚本见 [`scripts/retnet_v2/`](scripts/retnet_v2/)。
+训练基于 2× RTX PRO 6000（96 GB，DDP，BF16）；单张 RTX 3070（8 GB）负责开发、测试、本地评测与对话服务。SWA-RetNet-v2 预训练、SFT v3 数据构建与训练脚本见 [`scripts/retnet_v2/`](scripts/retnet_v2/)。
 
 ## 目录分工
 
@@ -83,14 +82,13 @@ C:\Tools\Miniconda3\envs\AI\python.exe -m pytest tests/test_retnet_v2.py tests/t
 | `retnet_hf/modeling_retnet_v2.py` | SWA-RetNet-v2（513M）模型定义：门控 Delta-Retention + 局部 SWA |
 | `scripts/retnet_v2/` | v2 预训练、SFT v3 数据构建与训练、4k 上下文及行为对比评测 |
 | `serve/` | FastAPI + SSE 本地/隧道试玩服务（`v2_runtime.py`、`retnet_play_server.py`、`index.html`、SQLite 账号与会话存储） |
-| `retnet/`、`retnet_hf/modeling_retnet.py`、`run_task.py`、`tasks/` | 旧版 v21 标量 RetNet 运行时与计划训练栈（保留兼容与对照） |
+| `retnet/`、`retnet_hf/modeling_retnet.py`、`run_task.py`、`tasks/` | 旧版 v21 标量 RetNet 运行时与训练栈（保留兼容与对照） |
 | `bench/`、`tests/` | 评测框架与 pytest 测试套件 |
 | `docs/` | 文档总入口：[`docs/INDEX.md`](docs/INDEX.md) |
-| `archive/`、`docs/archive/` | 历史只读归档与早期方案记录 |
 
 ## 文档入口
 
-从 [`docs/INDEX.md`](docs/INDEX.md) 开始。常用文档：[`docs/RESULTS.md`](docs/RESULTS.md)、[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)、[`docs/DEPLOY.md`](docs/DEPLOY.md)、[`docs/PLAN-tide-sft-v3-2026-11.md`](docs/PLAN-tide-sft-v3-2026-11.md)、[`ROADMAP.md`](ROADMAP.md)、[`VERSIONS.md`](VERSIONS.md)、[`CANONICAL.md`](CANONICAL.md)。
+从 [`docs/INDEX.md`](docs/INDEX.md) 开始。常用文档：[`docs/RESULTS.md`](docs/RESULTS.md)、[`docs/RETNET_V2_DESIGN.md`](docs/RETNET_V2_DESIGN.md)、[`docs/TIDE_SFT_V3.md`](docs/TIDE_SFT_V3.md)、[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)、[`docs/DEPLOY.md`](docs/DEPLOY.md)、[`ROADMAP.md`](ROADMAP.md)、[`VERSIONS.md`](VERSIONS.md)、[`CANONICAL.md`](CANONICAL.md)。
 
 ## 许可证
 

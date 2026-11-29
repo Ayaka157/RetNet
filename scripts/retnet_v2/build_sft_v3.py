@@ -1,4 +1,4 @@
-"""Build Tier C+ bilingual 2k-4k SFT v3 dataset for 「汐 / Tide」 (SWA-RetNet-v2 513M).
+"""Build bilingual 2k-4k SFT v3 dataset for 「汐 / Tide」 (SWA-RetNet-v2 513M).
 
 Dual-hub (ModelScope + HuggingFace with automatic hf-mirror.com fallback) corpus (~136k train rows):
 1. Root-cause fix for short-turn Chinese repetition:
@@ -1270,7 +1270,7 @@ def download_from_hub(hub: str, repo_id: str, filename: str, dest_dir: Path) -> 
     if hub == "modelscope":
         urls = [f"https://modelscope.cn/datasets/{repo_id}/resolve/master/{filename}"]
     elif hub == "hf":
-        # Prefer huggingface.co first (fast with AutoDL /etc/network_turbo), fallback to hf-mirror.com
+        # Prefer direct huggingface.co first, fallback to hf-mirror.com if needed
         urls = [
             f"https://huggingface.co/datasets/{repo_id}/resolve/main/{filename}",
             f"https://hf-mirror.com/datasets/{repo_id}/resolve/main/{filename}",

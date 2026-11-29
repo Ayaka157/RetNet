@@ -24,9 +24,9 @@
 \item \textbf{词表与历史微调债：} 20k 词表对中文切分过碎；在 \code{v21.1-chat} 上多轮打补丁后，模型仍残留外部模型身份污染、简单问候空回复与 2k 上下文硬上限。
 \end{enumerate}
 
-与其继续在旧权重上消耗预算，我们决定从零构建新一代 513M RetNet 家族模型 \textbf{SWA-RetNet-v2}，并在此基础上完成双语对话版 \textbf{「汐 / Tide」}（SFT v3）。整个工程受明确的现实约束驱动：全部云端训练必须在 2$\times$ RTX PRO 6000（16.72 元/小时）的既定余额内完成且不动用应急预留金，最终产物需在单张本地 8 GB RTX 3070 上与旧版 \code{v21.3-chat} 同台对比服务。
+与其继续在旧权重上消耗算力，我们决定从零构建新一代 513M RetNet 家族模型 \textbf{SWA-RetNet-v2}，并在此基础上完成双语对话版 \textbf{「汐 / Tide」}（SFT v3）。全部多卡预训练与微调均在 2$\times$ RTX PRO 6000 上完成（DDP，BF16 自动混合精度 + FP32 主权重），最终产物可在单张本地 8 GB RTX 3070 上与旧版 \code{v21.3-chat} 同台对比服务。
 
-本文完整记录 SWA-RetNet-v2 与「汐」的端到端工程与实测数据：第~\ref{sec:arch}~节说明混合 Delta-Retention + Local SWA 架构与 $O(1)$ 缓存几何；第~\ref{sec:pretrain}~节报告 Gate 0 本地消融及 2k WSD 平台期 + 4k 退火预训练过程；第~\ref{sec:sft}~节剖析 SFT v2 的线上缺陷并介绍「汐」（SFT v3）的数据清理、五档可控思考与训练收敛；第~\ref{sec:eval}~节给出上下文增益、14 项横向对比、行为探针与本地 $O(1)$ 显存/吞吐实测；第~\ref{sec:serve}~节说明本地双模型服务护栏与算力成本账本；第~\ref{sec:limits}~节总结当前边界与后续演进路线。
+本文完整记录 SWA-RetNet-v2 与「汐」的端到端工程与实测数据：第~\ref{sec:arch}~节说明混合 Delta-Retention + Local SWA 架构与 $O(1)$ 缓存几何；第~\ref{sec:pretrain}~节报告架构消融及 2k WSD 平台期 + 4k 退火预训练过程；第~\ref{sec:sft}~节剖析 SFT v2 的线上缺陷并介绍「汐」（SFT v3）的数据清理、五档可控思考与训练收敛；第~\ref{sec:eval}~节给出上下文增益、14 项横向对比、行为探针与本地 $O(1)$ 显存/吞吐实测；第~\ref{sec:serve}~节说明本地双模型服务护栏与训练算力统计；第~\ref{sec:limits}~节总结当前边界与后续演进路线。
 
 \section{模型架构：SWA-RetNet-v2（513M）}
 \label{sec:arch}
@@ -113,12 +113,12 @@ SWA-RetNet-v2 不含任何全局 KV Cache。单批次（$B{=}1$）下，全部 2
 
 模型配套从零训练的 32{,}768 字节级中英双语 BPE 分词器（\code{tokenizer_32k.json}，SHA-256 \code{7e304040...}），将编号 \code{0..9} 保留为原子特殊标记：\code{0:<|pad|>}、\code{1:<|bos|>}、\code{2:<|eos|>}、\code{3:<|im_start|>}、\code{4:<|im_end|>}、\code{5:<|system|>}、\code{6:<|user|>}、\code{7:<|assistant|>}、\code{8:<|think|>} 与 \code{9:<|/think|>}。将 \code{<|think|>} 与 \code{<|/think|>} 定义为独立单 token，使得推理期可在 \code{off} 模式下以零开销将 \code{8} 号 logits 掩码为 $-\infty$，并在其余档位精确追踪思考预算。
 
-\section{预训练：Gate 0 消融、2k WSD 平台期与 4k 退火}
+\section{预训练：架构消融、2k WSD 平台期与 4k 退火}
 \label{sec:pretrain}
 
-\subsection{Gate 0 本地结构消融}
+\subsection{本地结构消融}
 
-在启动任何付费云端训练前，我们在本地 RTX 3070 上用 4 层小模型（\file{scripts/retnet_v2/ablation_gate0.py}）在相同参数规模与优化器下对比四种混合器——原生标量 RetNet、标量 GLA-S、纯门控 Delta-Retention 与 \code{swa_retnet}——在超窗口事实覆写 MQAR 与条件选优任务上的表现。在 600 步 Gate 0 收敛实验（\code{seq=128}，$W{=}32$）中，\code{swa_retnet} 取得损失 \textbf{0.459}、MQAR \textbf{99.7\%} 与覆写准确率 \textbf{100.0\%}，显著拉开旧版 \code{retnet_vanilla}（损失 1.498、MQAR 37.4\%、覆写 49.5\%）及 \code{gla_s}（损失 2.434、MQAR 1.7\%、覆写 1.4\%）。更早期记录于 \file{logs/retnet_v2/gate0_ablation.json} 的短步诊断中四者尚处于初始平台期，说明架构优势在擦除--写入通路收敛后才充分显现。
+在启动大规模多卡训练前，我们在本地 RTX 3070 上用 4 层小模型（\file{scripts/retnet_v2/ablation_gate0.py}）在相同参数规模与优化器下对比四种混合器——原生标量 RetNet、标量 GLA-S、纯门控 Delta-Retention 与 \code{swa_retnet}——在超窗口事实覆写 MQAR 与条件选优任务上的表现。在 600 步收敛实验（\code{seq=128}，$W{=}32$）中，\code{swa_retnet} 取得损失 \textbf{0.459}、MQAR \textbf{99.7\%} 与覆写准确率 \textbf{100.0\%}，显著拉开旧版 \code{retnet_vanilla}（损失 1.498、MQAR 37.4\%、覆写 49.5\%）及 \code{gla_s}（损失 2.434、MQAR 1.7\%、覆写 1.4\%）。更早期记录于 \file{logs/retnet_v2/gate0_ablation.json} 的短步诊断中四者尚处于初始平台期，说明架构优势在擦除--写入通路收敛后才充分显现。
 
 \subsection{预训练语料与 WSD 两阶段调度}
 
@@ -331,7 +331,7 @@ SFT v2（\code{stage2}） & +0.0501 & [+0.0315, +0.0747] & $-$0.2638 & +0.0330 &
 \label{fig:o1}
 \end{figure}
 
-\section{本地服务系统、运行时护栏与成本账本}
+\section{本地服务系统、运行时护栏与训练算力统计}
 \label{sec:serve}
 
 \subsection{双模型交互服务与护栏机制}
@@ -344,26 +344,25 @@ SFT v2（\code{stage2}） & +0.0501 & [+0.0315, +0.0747] & $-$0.2638 & +0.0330 &
 \item \textbf{思考未闭合提前 EOS 自动封口护栏：} \file{serve/v2_runtime.py} 在 \code{in_think=True} 时若捕获模型提前输出的 \code{<|im_end|>} 或 \code{<|eos|>}，立即将其拦截替换为 \code{9:<|/think|>}，关闭思考态并继续生成正式回复。单元测试（\file{tests/test_serve_dual_model.py} 中的 \code{_PrematureEosInThinkModel}）与线上 SSE 联调均验证 100\% 闭合率。
 \end{itemize}
 
-\subsection{云端训练耗时与费用账本}
+\subsection{训练算力与耗时统计}
 
-全部付费训练均在 2$\times$ RTX PRO 6000（16.72 元/小时）上完成，检查点经 SHA-256 逐文件校验回传本地（\file{D:/RetNet-backups/retnet_v2/}）后均立即关机。表~\ref{tab:budget}~汇总各阶段纯训练时长与估算费用。
+全部多卡预训练与微调均在 2$\times$ RTX PRO 6000（单卡 96 GB，DDP，BF16 自动混合精度 + FP32 主权重）上完成，全部导出检查点均经 SHA-256 校验。表~\ref{tab:compute}~汇总各阶段训练步数、数据规模、纯训练时长与中位吞吐。
 
-\begin{reporttable}{端到端训练耗时与云端估算费用账本（2$\times$ RTX PRO 6000，16.72 元/小时）。}
-\label{tab:budget}
+\begin{reporttable}{端到端训练算力与耗时统计（2$\times$ RTX PRO 6000 DDP，每步 262{,}144 token）。}
+\label{tab:compute}
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-\textbf{阶段} & \textbf{步数} & \textbf{Token / 样本量} & \textbf{训练耗时} & \textbf{估算费用（元）} \\
+\textbf{阶段} & \textbf{步数} & \textbf{Token / 样本量} & \textbf{训练耗时} & \textbf{中位吞吐} \\
 \midrule
-Gate 0 本地消融（RTX 3070） & 600 & 合成任务 & 本地免费 & 0 \\
-预训练 3A（2k WSD 平台期） & 18{,}000 & 4.719B tok & 15.41 h & $\approx 258$ \\
-预训练 3B（4k WSD 余弦退火） & 2{,}800 & 0.734B tok & 2.40 h & $\approx 40$ \\
-SFT v2（两阶段合计） & 2{,}900 & 67{,}749 条 & 2.39 h & $\approx 40$ \\
-\textbf{SFT v3 — 「汐 / Tide」（Tier C+）} & \textbf{5{,}600} & \textbf{132{,}919 条} & \textbf{4.58 h} & \textbf{$\approx 77^\dagger$} \\
+本地架构消融（RTX 3070） & 600 & 合成任务 & 本地 & --- \\
+预训练 3A（2k WSD 平台期） & 18{,}000 & 4.719B tok & 15.41 h & 85.8k tok/s \\
+预训练 3B（4k WSD 余弦退火） & 2{,}800 & 0.734B tok & 2.40 h & 85.7k tok/s \\
+SFT v2（两阶段合计） & 2{,}900 & 67{,}749 条 & 2.39 h & 86.2k tok/s \\
+\textbf{SFT v3 — 「汐 / Tide」} & \textbf{5{,}600} & \textbf{132{,}919 条} & \textbf{4.58 h} & \textbf{85.9k tok/s} \\
 \midrule
-\textbf{纯训练合计} & \textbf{29{,}300} & --- & \textbf{24.78 h} & \textbf{$\approx 415^\dagger$} \\
+\textbf{多卡训练合计} & \textbf{29{,}300} & --- & \textbf{24.78 h} & --- \\
 \bottomrule
 \end{tabular}
-\tabnote{$^\dagger$不含数据构建与回传时间（SFT v3 全程含建库与备份共约 5.77 h / $\approx 96$ 元，严格位于 110 元余额内，200 元应急预留金全程未动用）。}
 \end{reporttable}
 
 \section{局限性与后续路线}
@@ -405,7 +404,7 @@ Training Strategies (Warmup-Stable-Decay). arXiv:2404.06395, 2024. \url{https://
 
 两个公开权重仓库均已收录至 Hugging Face 集合
 \href{https://huggingface.co/collections/Ayaka157/retnet-05b-from-scratch-training-line-6afc5fe4007c9acacd1cb52f}{RetNet-0.5B from-scratch training line}。
-表~\ref{tab:sha}~列出全部本地归档里程碑（\file{D:/RetNet-backups/retnet_v2/RESUME_MANIFEST.json}）的 SHA-256 校验摘要。
+表~\ref{tab:sha}~列出已发布及中间里程碑权重的 SHA-256 校验摘要。
 
 \begin{reporttable}{SWA-RetNet-v2 与「汐 / Tide」归档里程碑与 SHA-256 校验值。}
 \label{tab:sha}
@@ -415,7 +414,7 @@ Training Strategies (Warmup-Stable-Decay). arXiv:2404.06395, 2024. \url{https://
 \textbf{里程碑} & \textbf{步数 / 指标} & \textbf{SHA-256（前 16 位）} & \textbf{公开 HF 仓库 / 用途} \\
 \midrule
 \code{tokenizer_32k.json} & 32{,}768 词表 & \code{7e304040fd8e42bd} & 共享中英双语 BPE 分词器 \\
-\code{milestone_wsd_stable_2k} & 18k / 2.7649 & \code{4201a899b3f82add} & 本地归档（含 FP32 AdamW/RNG） \\
+\code{milestone_wsd_stable_2k} & 18k / 2.7649 & \code{4201a899b3f82add} & 中间检查点（含 FP32 AdamW/RNG） \\
 \code{milestone_base_4k} & 20.8k / 2.6035 & \code{8e4dcfe1cce0a910} & \code{Ayaka157/SWA-RetNet-v2-0.5B-Base} \\
 \code{sft_4k/stage2_final} & 1.4k / 1.9534 & \code{2d75c6ce17c5a9d4} & SFT v2 历史对比参考 \\
 \textbf{\code{milestone_sft_v3_tide}} & \textbf{5.6k / 1.7677} & \textbf{\code{a87f34ce85fb6dc1}} & \textbf{\code{Ayaka157/SWA-RetNet-v2-0.5B-Tide}} \\

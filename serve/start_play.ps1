@@ -32,20 +32,19 @@ cloudflared 走 PATH 查找（`Get-Command`），拿不到就退到当前目录�
 
 状态文件：`logs\play_state.json`（记录各进程 pid，供 `-Status` / `-Stop` / `-Clean` 精确定位）。
 只停“认得出来是自己的”进程：后端要求 pid 的 cmdline 含 `retnet_play_server.py`；
-连接器要求含 `--no-autoupdate`；临时隧道要求含 `--url http://127.0.0.1:<port>`。
-你那条 `cloudflared tunnel run --token eyJhIjoi…`（服务隧道 other-service-tunnel）不在任何一类里，永远不会被这个脚本碰。
+连接器要求含 `--no-autoupdate`；临时隧道要求含 `--url http://127.0.0.1:<port>`；无关的外部隧道进程不会被触碰。
 #>
 param(
   [int]$Port = 8077,
   [string]$Model = "checkpoints/posttrain/chat_main_v211_replay",
-  [string]$V2Model = "D:\RetNet-backups\retnet_v2\milestone_sft_v3_tide",
-  [string]$V2Tokenizer = "D:\RetNet-backups\retnet_v2\tokenizer_32k.json",
+  [string]$V2Model = "",
+  [string]$V2Tokenizer = "",
   [string]$DefaultModel = "",
   [string]$Dtype = "bf16",
   [string]$RootPath = "/play",
   [string]$Token = "",
   [int]$Workers = 1,
-  [string]$TunnelTokenFile = "C:\Tools\secrets\cf-tunnel-token.txt",
+  [string]$TunnelTokenFile = "",
   [string]$PublicHost = "",
   [string]$AccountsDb = "",
   [switch]$Stop,
@@ -57,6 +56,13 @@ param(
   [switch]$NoTunnel
 )
 $ErrorActionPreference = "Stop"
+
+# Optional local overrides (gitignored serve/local.env.ps1 or environment variables)
+$localEnv = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "local.env.ps1"
+if (Test-Path $localEnv) { . $localEnv }
+if (-not $V2Model -and $env:RETNET_V2_MODEL) { $V2Model = $env:RETNET_V2_MODEL }
+if (-not $V2Tokenizer -and $env:RETNET_V2_TOKENIZER) { $V2Tokenizer = $env:RETNET_V2_TOKENIZER }
+if (-not $TunnelTokenFile -and $env:CF_TUNNEL_TOKEN_FILE) { $TunnelTokenFile = $env:CF_TUNNEL_TOKEN_FILE }
 
 $root    = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $root
@@ -219,7 +225,6 @@ if ($Stop) {
   }
   Invoke-Clean -Quiet
   Write-Host "  已停止：后端 / 连接器 / 临时隧道 / 看护进程；状态文件已删"
-  Write-Host ("  你的服务隧道（other-service-tunnel）与本脚本无关，未触碰。")
   return
 }
 

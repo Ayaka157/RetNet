@@ -1,9 +1,0 @@
-[eval] WARNING --gamma-revert-to without manifest: reverted every γ head that differs from the C-end checkpoint
-[eval] load checkpoints/longctx/run1 dev=cuda weights=bf16 γ=torch.float32 live=1.000000 (0.7s)
-[eval] hold-out docs: 329 (eval); sources=['wikisource_en', 'wikisource_zh']
-[eval] bypos S=16384: windows=74 docs=54 long_tail=2.6036 [2.387256, 2.814804] slope=+0.0068
-[eval] two-arm S=16384: Δ_marginal_long=+0.0346 (windows=59)
-[eval] needle PRIMARY endpoint @16k: acc=0.0930 null=0.0964 n=360 Δ=None CI=None
-[eval] needle S=16384: digit_acc=0.0961 items=360 depths=[0.1, 0.5, 0.9]
-
-[eval] lc_g4_gammarevert: done in 118.1s -> /root/autodl-tmp/RetNet/logs/longctx/longctx_eval.jsonl

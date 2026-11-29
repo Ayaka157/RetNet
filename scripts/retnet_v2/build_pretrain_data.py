@@ -364,7 +364,7 @@ def build_domain_shards(
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out-dir", type=Path, default=Path("/root/autodl-tmp/retnet_v2_data"))
+    parser.add_argument("--out-dir", type=Path, default=Path("./data/retnet_v2_data"))
     parser.add_argument("--shm-dir", type=Path, default=Path("/dev/shm/retnet_v2_dl"))
     parser.add_argument("--workers", type=int, default=64)
     parser.add_argument("--prefetch", type=int, default=12)

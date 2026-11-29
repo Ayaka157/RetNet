@@ -13,7 +13,8 @@ import shutil
 
 import fitz
 
-ROOT = r'E:\Workspaces\RetNet'
+from pathlib import Path
+ROOT = str(Path(__file__).resolve().parents[1])
 OUT = os.path.join(ROOT, 'figures')
 DATA = os.path.join(OUT, 'data')
 RAWDIR = os.path.join(OUT, 'raw')

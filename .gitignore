@@ -1,5 +1,5 @@
 # ============================================================
-# 凭据与私密信息 —— 永不进入版本库
+# Credentials & local-only overrides (never committed)
 # ============================================================
 HF Access Token.txt
 *.token
@@ -8,20 +8,20 @@ HF Access Token.txt
 .env.*
 secrets/
 **/secrets/
-
-# 本地脱敏记录（保留原文替换对照，仅本机可读）
+/serve/local.env.ps1
 logs/_SCRUB_REPORT.local.md
 SCRUB_NOTES.local.md
 
 # ============================================================
-# 权重与语料（GB 级，走 Hugging Face 而不是 Git）
+# Weights, corpora, and runtime logs (hosted on Hugging Face)
 # ============================================================
 /checkpoints/*
 !/checkpoints/README.md
 /data_cache/*
 !/data_cache/README.md
+/logs/*
+!/logs/README.md
 hf_cache/
-research/tokenizer/out/
 *.safetensors
 *.bin
 *.pt
@@ -30,10 +30,51 @@ research/tokenizer/out/
 *.wcode.npy
 
 # ============================================================
-# 运行产物
+# Internal archives, local backups, and personal/staging files
 # ============================================================
-/logs/*
-!/logs/README.md
+/archive/
+/docs/archive/
+/downloads/
+/publish/
+/.superpowers/
+/Temp_Conversations/
+_archive_from_instance/
+logs_bundle.tgz
+retnet-chat-*.json
+
+# Internal host/budget/staging helpers & superseded legacy drafts (local only)
+/tasks/longdialog_budget.json
+/scripts/longdialog/budget_guard.py
+/tests/test_longdialog_budget.py
+/scripts/setup_*_ssh.ps1
+/scripts/longctx8k/stage_8k.ps1
+/scripts/longctx8k/remote_*.sh
+/scripts/posttrain/stage_to_remote.ps1
+/scripts/posttrain/download_and_verify.ps1
+/scripts/posttrain/remote_*.sh
+/docs/latex/selftest/
+/docs/latex/reports/0p5b/
+/docs/latex/reports/0p5b_v2/
+/docs/latex/en/RetNet-0.5B-*
+/docs/latex/zh/RetNet-0.5B-*
+/docs/latex/en/RetNet-272M-*
+/docs/latex/zh/RetNet-272M-*
+/docs/latex/en/_supplement*
+/docs/latex/en/_titles.tex
+/docs/latex/en/_preamble.tex
+/docs/latex/zh/_titles.tex
+/docs/latex/zh/_preamble.tex
+
+# ============================================================
+# Third-party reference papers
+# ============================================================
+2609.19969.pdf
+docs/paper/*.pdf
+docs/paper/*.txt
+
+# ============================================================
+# Build / tool / editor artifacts
+# ============================================================
 *.dmp
 *.pyc
 __pycache__/
@@ -41,39 +82,6 @@ __pycache__/
 venv/
 .pytest_cache/
 .regress/
-Kaggle/_audit/
-
-# 从实例拉回的归档包（GB 级备份，不入库）
-_archive_from_instance/
-logs_bundle.tgz
-
-# ============================================================
-# 第三方材料（arXiv 原文不随仓库分发，README 里给链接）
-# ============================================================
-2609.19969.pdf
-docs/paper/*.pdf
-docs/paper/*.txt
-
-# ============================================================
-# 内部工作稿（写报告的脚手架）
-# 2026-10-24 (reorg T2.5)：取消忽略。它是 docs/03 与 docs/04 的源材料，
-# 而这两份产出已被跟踪 —— 源被忽略、产出被跟踪的状态不可持续。
-# 保留原规则以供回溯：
-# docs/_report_0p5b/
-
-# ============================================================
-# 归档区（reorg-20261024）
-# 只忽略体量大、本就属于运行产物的搬运子树，不忽略 archive/ 整体。
-# 必须带前导斜杠：裸写 `archive/` 会连带命中 docs/archive/；
-# 且整体忽略会让 T2.4/T2.7/T2.8 的 `git mv`（跟踪树）无法进行。
-# ============================================================
-/archive/20261019_3090_recover/
-/archive/20261019_instance_pull/
-/archive/data/
-
-# ============================================================
-# 编辑器 / 系统
-# ============================================================
 .vscode/
 .idea/
 Thumbs.db
@@ -81,60 +89,10 @@ desktop.ini
 ~$*
 *.tmp
 
-# ============================================================
-# 归档区：logs/ 里的一次性脚本（reorg-20261024 T2.1b）
-# 故意不纳入版本库：
-#   - `_scrub_apply.py` 与 `_pdf_scrub_check.py` 内含真实内网地址字面量，
-#     正是它们被设计来在发布前抹掉的那类标识，因此不得进入版本库；
-#     （本注释刻意不写出该地址本身 —— 写下它就等于泄露它。）
-#   - 其余为一次性演示/评测脚本，没有持续消费者。
-# 放在 archive/ 下便于定位，但必须保持未跟踪。
-# ============================================================
-/archive/logs_scratch/
-
-
-
-# ============================================================
-# reorg-20261028: bulk archive material (GB-scale runtime artefacts).
-# They stay on disk (documented in archive/20261028_reorg/INDEX.md) but
-# do not enter the repository; small evidence in the same buckets does.
-# ============================================================
-/archive/20261028_reorg/logs_legacy/
-/archive/20261028_reorg/data_legacy/
-/archive/20261028_reorg/checkpoints_legacy/
-/archive/20261028_reorg/private/
-/archive/20261028_recover/downloaded/
-/archive/20261028_recover/extracted/
-/archive/20261028_recover/A/
-/archive/20261028_recover/B/
-/archive/20261028_reorg/research/
-
-# ============================================================
-# 2026-11-10 remote AutoDL instance backup (release rescue).
-# Weights/logs stay on disk only; README + manifest + hashes are tracked.
-# ============================================================
-/archive/20261110_remote_backup/*
-!/archive/20261110_remote_backup/README.md
-!/archive/20261110_remote_backup/_remote_manifest.tsv
-!/archive/20261110_remote_backup/manifest.sha256
-
-# 2026-11-11: failed legacy checkpoints moved to trash (large, local only)
-/archive/20261111_trash/
-
-
-# downloaded final exports & local HF staging
-/downloads/
-/publish/
-/.superpowers/
-/Temp_Conversations/
-retnet-chat-*.json
-
-# LaTeX build artifacts & preview check renders
+# LaTeX build artifacts & preview renders
 docs/latex/**/*.aux
 docs/latex/**/*.log
 docs/latex/**/*.toc
 docs/latex/**/*.out
 docs/latex/**/check*.png
 docs/latex/**/page*.png
-
-

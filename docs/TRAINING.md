@@ -116,7 +116,7 @@ After a run:
 | --- | --- | --- |
 | `RETNET_FAST_CHUNKWISE` | `1` for training, unset for tests | closed-form chunkwise scan; test path has a torch-2.8 cache issue |
 | `RETNET_FUSED_CE` / `RETNET_ALLOW_FUSED_CE` | never set for training | fused backward wrong in this env |
-| `TORCHINDUCTOR_CACHE_DIR` | e.g. `/root/autodl-tmp/inductor_cache` | compile/autotune cache; avoids recompiling on restart |
+| `TORCHINDUCTOR_CACHE_DIR` | e.g. `/tmp/inductor_cache` | compile/autotune cache; avoids recompiling on restart |
 | `precision` | `bf16` | fp16 is a documented dead route (NaN gradients) |
 | `optim` | `adamw_bnb_8bit` | fp32 optimizer state does not fit at this size |
 | `compile` | `max-autotune-no-cudagraphs` | the 16k runs and the repair runs used it |
@@ -124,5 +124,4 @@ After a run:
 | `nproc` | 2 | DDP over PCIe (2 cards are `SYS` topology, ~1.93× single-card throughput) |
 | `auto_restart_max` | 0 on the canonical runs | restarts were managed; do not auto-restart a diverging run |
 
-Budget rules used: a phase spend cap is agreed before renting; a reserve (¥10) stays untouched; the
-plan's hard stops are executed, not negotiated mid-run. See [`RESULTS.md`](RESULTS.md) §6.
+See [`RESULTS.md`](RESULTS.md) for measured stage outcomes.

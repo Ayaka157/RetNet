@@ -52,7 +52,7 @@ Secondary criteria (both must be reported at every gate):
 
 | Gate | When | Rule |
 | --- | --- | --- |
-| G0.1–G0.10 | preflight | hardware/price, data audit `ALL PASS`, identity `max|Δlogits|=0`, 5-step liveness/slab audit, manifest preflight, baseline reproduce 3.5023 ±0.02, EOS audit, disk branch |
+| G0.1–G0.10 | preflight | hardware check, data audit `ALL PASS`, identity `max|Δlogits|=0`, 5-step liveness/slab audit, manifest preflight, baseline reproduce 3.5023 ±0.02, EOS audit, disk branch |
 | P0.5 | 2 × 2,000 steps | revived vs control, full criterion; GO if gap = Δrev − Δctl ≤ +0.02 (measured −0.0351) |
 | G1 | 14,000 | criterion ≤3.08 → continue unchanged; 3.08–3.25 → continue with trims; >3.35 → stop |
 | G2 | 54,000 | ≤2.95 → continue; 2.95–3.10 → skip γ2; >3.10 → stop, no R2 |
@@ -176,4 +176,4 @@ paired against the seed v21.3-chat on the same windows/items.
 
 The 8k needle result is **diagnostic only** (chance ≈0.1161 at 8k); it is not a release gate. If
 long-tail passes but two-arm does not, the release is labelled "8k long-document adaptation", not
-"effective 8k context". The full execution contract is `docs/PLAN-8k-2026-11.md`.
+"effective 8k context". See [`RESULTS.md`](RESULTS.md) §5 and the bilingual legacy technical reports for the executed outcome.

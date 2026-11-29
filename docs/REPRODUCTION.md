@@ -12,7 +12,7 @@ pinned by [`../VERSIONS.md`](../VERSIONS.md) and [`DATA.md`](DATA.md); commands 
 | GPU | RTX 3070 8 GB (serving/tests) | 2 × RTX PRO 6000 Blackwell 96 GB, driver 580.82.09, 208 vCPU, 1,007 GB RAM |
 | torch / transformers | torch 2.10-ish local | torch 2.8.0+cu128, transformers 4.57.6, bitsandbytes 0.50.2, accelerate 1.15.0, safetensors 0.8.0 |
 | Storage | E: drive only for big files | 100 GB data disk (92 GB free), system disk 30 GB |
-| Required env | — | `RETNET_FAST_CHUNKWISE=1`, `TORCHINDUCTOR_CACHE_DIR=/root/autodl-tmp/inductor_cache`; **never** `RETNET_FUSED_CE` |
+| Required env | — | `RETNET_FAST_CHUNKWISE=1`, `TORCHINDUCTOR_CACHE_DIR=/tmp/inductor_cache`; **never** `RETNET_FUSED_CE` |
 
 `RETNET_FAST_CHUNKWISE` must be set for training; tests must run **without** it (the legacy
 `test_growth_trainable` path hits the torch-2.8 inference-tensor limitation). `RETNET_FUSED_CE` must be
@@ -125,19 +125,16 @@ criterion.
    criterion repeats within ±0.02 across re-measures (measured 3.5027 vs published 3.5023).
 5. **Checkpoint pruning:** `save_total_limit=3–4`; plan offline gates before a run or copy the needed
    checkpoints out.
-6. **Instance availability:** the training host (`autodl2`) is stopped and its hostname changes on
-   re-rent; data packs must be re-staged on a fresh instance (upload `pretrain_v2`, `chat_pack_v13`,
-   `v21_export`; rebuild the hardlink mixes there).
+6. **Data staging:** on a fresh training host, upload or rebuild the tokenized data packs (`pretrain_v2`,
+   `chat_pack_v13`) before launching training.
 7. **Retrieval pilot:** 1,500 steps is not a reproduction of retrieval success — it is a documented
    negative (needle 0.1402 vs null 0.1343, `item_acc` 0).
 
-## 7. Cost of a reproduction (measured prices)
+## 7. Compute profile (2× RTX PRO 6000)
 
-| Phase | Wall clock | Cost |
-| --- | --- | --- |
-| Repair R1 + R2 (81,000 steps @ 65,536 tok/step, 2× PRO 6000) | ≈ 5 h train + P0/P0.5/gates | ≈ ¥70 |
-| Long-context Tier 0 (13,000 steps @ 16k) | ≈ 2.8 h train + data/eval/export | ≈ ¥59 |
-| Retrieval pilot (1,500 steps @ 16k) | ≈ 22 min train + eval | single-digit ¥ |
-| Eval-only reproduction (all gates) | a few hours on one GPU | ≈ ¥10–14 |
-
-Prices: 2× RTX PRO 6000 ¥13.97/h; 1× RTX PRO 6000 ¥6.98/h; RTX 3090 ¥1.48/h; local 3070 free.
+| Phase | Wall clock |
+| --- | --- |
+| Repair R1 + R2 (81,000 steps @ 65,536 tok/step, 2× PRO 6000) | ≈ 5 h train + gates |
+| Long-context Tier 0 (13,000 steps @ 16k) | ≈ 2.8 h train + eval/export |
+| Retrieval pilot (1,500 steps @ 16k) | ≈ 22 min train + eval |
+| Eval-only reproduction (all gates) | a few hours on one GPU |

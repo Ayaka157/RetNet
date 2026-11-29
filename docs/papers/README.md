@@ -17,7 +17,7 @@ cd docs/latex/en; xelatex -interaction=nonstopmode -halt-on-error SWA-RetNet-v2-
 cd ../zh;         xelatex -interaction=nonstopmode -halt-on-error SWA-RetNet-v2-Tide-Technical-Report-ZH.tex; xelatex -interaction=nonstopmode -halt-on-error SWA-RetNet-v2-Tide-Technical-Report-ZH.tex
 ```
 
-**Contents:** Covers the 513,081,852-parameter hybrid architecture (19 Multi-Scale Gated Delta-Retention + 5 Local SWA `W=512` layers, 14.79 MiB constant O(1) decode cache), Gate 0 ablation, 5.45B-token WSD 2k→4k pretraining (`2.6035` val CE, zero decay collapse), root-cause diagnosis of SFT v2 short-turn echo, Tide (SFT v3) 5,600-step multi-objective training (`dialogue 1.7677`, `+0.032` LM drift, 5-mode `<|think|>`), 4k beyond-SWA context utilization, honest head-to-head comparison (`9/14` vs SFT v2 `14/14` vs legacy `v21.3-chat` `4/14`), local RTX 3070 O(1) scaling, serving guardrails, compute ledger, and limitations.
+**Contents:** Covers the 513,081,852-parameter hybrid architecture (19 Multi-Scale Gated Delta-Retention + 5 Local SWA `W=512` layers, 14.79 MiB constant O(1) decode cache), architecture ablation, 5.45B-token WSD 2k→4k pretraining (`2.6035` val CE, zero decay collapse), root-cause diagnosis of SFT v2 short-turn echo, Tide (SFT v3) 5,600-step multi-objective training (`dialogue 1.7677`, `+0.032` LM drift, 5-mode `<|think|>`), 4k beyond-SWA context utilization, honest head-to-head comparison (`9/14` vs SFT v2 `14/14` vs legacy `v21.3-chat` `4/14`), local RTX 3070 O(1) scaling, serving guardrails, compute profile, and limitations.
 
 ---
 

@@ -61,9 +61,8 @@ PRESETS = {
              "0.5B · 生长产物（未训练，仅函数保真，输出≈272M）"),
     "500m_v15": ("checkpoints/retnet_500m_v15",
                  "0.5B · v15 训练中（自动取最新 checkpoint-N）"),
-    # --- 0.5B / v15b：RTX 3090 在 AutoDL 上跑满**整个 epoch**（67,390 步 / 552 M token /
-    #     11.21 h / ¥16.6）的产物。顶层 model.safetensors 就是 val-best（step 65000，
-    #     sha256 21114ecc…e20ffa），checkpoint-67390 是终点步（val 次优但步数更远）。
+    # --- 0.5B / v15b：RTX 3090 单 epoch 完整训练产物（67,390 步 / 552 M token / 11.21 h）。
+    #     顶层 model.safetensors 是 val-best（step 65000），checkpoint-67390 是终点步。
     "500m_v15b": ("checkpoints/retnet_500m_v15b",
                   "0.5B · v15b **val-best**（step 65000，一个 epoch 的检查点里 val loss 最低）"),
     "500m_v15b_last": ("checkpoints/retnet_500m_v15b/checkpoint-67390",

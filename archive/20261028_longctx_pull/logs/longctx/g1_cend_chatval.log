@@ -1,1 +1,0 @@
-{"tag": "g1_cend_chatval", "model": "checkpoints/retnet_500m_repair_heldout", "chat_val": 3.106365, "windows": 833, "tokens": 1705984, "seconds": 13.1, "metric": "plain_ce"}
