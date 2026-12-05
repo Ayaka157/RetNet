@@ -1,4 +1,4 @@
-# figures/ — legacy v21 figures & historical screenshots
+# figures/
 
 Historical plots and UI screenshots from the earlier **272M / 0.5B v15b / v21** stages.
 

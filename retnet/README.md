@@ -1,4 +1,4 @@
-# retnet/ — legacy v21 core runtime (runtime v2)
+# retnet/
 
 Handwritten scalar RetNet core retained for legacy `v21` compatibility and side-by-side comparison serving (`v21.3-chat` slot in `serve/` via `play_v2.py`).
 For the current **SWA-RetNet-v2 (513M)** mainline model, see [`../retnet_hf/modeling_retnet_v2.py`](../retnet_hf/modeling_retnet_v2.py).

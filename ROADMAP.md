@@ -1,33 +1,32 @@
-# ROADMAP
+# Roadmap
 
-Status: 2026-11-29.
+Updated: 2026-12-05.
 
-Current mainline: **SWA-RetNet-v2 (513M, 4k)** pretrained from scratch on `5.45B` bilingual tokens (`SWA-RetNet-v2-0.5B-Base`), followed by **SFT v3 (`SWA-RetNet-v2-0.5B-Tide`)** with 5-mode `<|think|>` control, short-turn anti-echo fixes, and local serving at `127.0.0.1:8077/play/`.
+The active line is **SWA-RetNet-v2 (513M, 4k)** pretrained from scratch on `5.45B` bilingual tokens (`SWA-RetNet-v2-0.5B-Base`), followed by **Tide / SFT v3** (`SWA-RetNet-v2-0.5B-Tide`) with 5-mode `<|think|>` control, short-turn anti-echo fixes, and local serving on `127.0.0.1:8077/play/`.
 
-## Completed milestones (measured)
+## What is done
 
-| Milestone | Artifact | Measured result |
+| Milestone | Artifact | Measured outcome |
 | --- | --- | --- |
-| Legacy v21 repair & 16k analysis (2026-10/11) | `v21.1`, `v21.3-chat`, `v21.2` | Repaired 504M live params (`2.4885` criterion); documented why scalar retention failed 16k retrieval (`docs/ANALYSIS.md`) |
-| SWA-RetNet-v2 architecture ablation | `retnet_hf/modeling_retnet_v2.py` | 4-layer MQAR `99.7%`, Overwrite `100.0%` (vs scalar RetNet `37.4% / 49.5%`) |
-| SWA-RetNet-v2 pretraining (2k WSD -> 4k decay) | `SWA-RetNet-v2-0.5B-Base` | `5.45B` unique bilingual tokens; 4k val CE `2.6035`; 4k beyond-SWA `Δ_marginal` EN `+0.0480`, ZH `+0.0332` |
-| SFT v2 bilingual 2k–4k baseline | `v2-sft-v2` | `14/14` on local update/correction suite (vs `v21.3-chat` `4/14`); exposed short-turn filler-supervision bug |
-| SFT v3 「汐 / Tide」 (5,600 steps) | `SWA-RetNet-v2-0.5B-Tide` | `132,919` rows (`97.1M` sup. tok, `16,370` balanced CoT rows); val `dialogue 1.7677`, `tide 1.7376`, `lm 2.6420`; 4k `Δ_marginal` EN `+0.0565`, ZH `+0.0254`; 6/6 short-turn anti-echo |
-| Dual-model local play service (`serve/`) | `serve/v2_runtime.py`, `serve/retnet_play_server.py`, `serve/index.html` | Serves Tide (4k, 5-mode thinking, `max_new_tokens` up to `2048`) alongside `v21.3-chat` (2k), 64-turn token-budget history, SQLite accounts/titles |
+| Legacy v21 repair & 16k post-mortem | `v21.1`, `v21.3-chat`, `v21.2` | Revived all 504M params (`2.4885` criterion); traced why scalar retention failed 16k retrieval (`docs/ANALYSIS.md`) |
+| SWA-RetNet-v2 ablation | `retnet_hf/modeling_retnet_v2.py` | 4-layer MQAR `99.7%`, Overwrite `100.0%` (vs scalar RetNet `37.4% / 49.5%`) |
+| 2k -> 4k WSD pretraining | `SWA-RetNet-v2-0.5B-Base` | `5.45B` tokens, 4k val CE `2.6035`, 4k beyond-SWA `Δ_marginal` EN `+0.0480` / ZH `+0.0332` |
+| SFT v2 baseline | `v2-sft-v2` | `14/14` on local update suite (vs `v21.3-chat` `4/14`); surfaced the filler-supervision echo bug |
+| Tide (SFT v3, 5,600 steps) | `SWA-RetNet-v2-0.5B-Tide` | `132,919` rows (`16,370` balanced CoT); val `dialogue 1.7677`, `tide 1.7376`, `lm 2.6420`; 4k EN `+0.0565`; `6/6` anti-echo |
+| Dual-model local play service | `serve/` | Serves Tide (4k, 5-mode thinking, `max_new_tokens ≤ 2048`) alongside `v21.3-chat` (2k), SQLite accounts & auto-titles |
 
-## Possible next steps
+## Ideas for what comes next
 
-### 1. Context extension to 8k / 16k from `SWA-RetNet-v2-0.5B-Base`
-- **Why:** The 4k base checkpoint already shows `+0.0480` beyond-SWA gain at 4k with stable FP32 decay gates (half-life > 13k tokens). Extending to 8k/16k with long-document + long-dialogue replay would test how far the 19-layer gated Delta-Retention state scales.
-- **What is needed:** 8k/16k packed long-document mix + RoPE base retune check + two-arm `Δ_marginal` evaluation at 8k/16k before any SFT branch.
+### 1. Continual pretraining from the 2k WSD plateau
+`milestone_wsd_stable_2k` was saved at peak LR (`6e-4`) with full FP32 AdamW and RNG state, so token scaling (e.g. `5B -> 15B+` tokens) can resume smoothly without a cosine-restart loss spike, followed by a fresh 4k annealing pass.
 
-### 2. Targeted preference tuning (DPO / SimPO) on Tide SFT v3
-- **Why:** SFT v3 fixed short-turn repetition and added controllable thinking, while 0.5B arithmetic inside `<|think|>` still makes occasional slip-ups and `auto` mode can still over-trigger thinking on ambiguous prompts.
-- **What is needed:** 5k–10k preference pairs comparing accurate/well-calibrated thinking turns against verbose or incorrect ones, plus a small single-turn English overwrite slice.
+### 2. Extending context to 8k / 16k from Base
+The 4k base already shows `+0.0480` beyond-SWA gain with slowest decay head half-life above `13k` tokens. Pushing context to 8k or 16k with long-document + long-dialogue replay and checking two-arm `Δ_marginal` before SFT would tell us how far the 19-layer gated Delta-Retention state carries.
 
-### 3. Continual pretraining from the 2k WSD plateau
-- **Why:** The 2k WSD stable checkpoint sits at peak LR `6e-4` with full FP32 AdamW state (zero cosine-restart penalty), enabling smooth token scaling (e.g., 5B -> 15B+ tokens) before a fresh annealing pass.
+### 3. Light preference tuning (DPO / SimPO) on Tide
+SFT v3 cleaned up short-turn echo and gave usable 5-mode thinking, though arithmetic inside `<|think|>` still slips occasionally and `auto` mode sometimes over-thinks casual prompts. A small set of 5k–10k preference pairs plus a focused English overwrite slice should tighten both without touching base LM quality.
 
-## Explicit non-goals for now
-- Production multi-tenant hosting (the local RTX 3070 service stays single-worker demo scale).
-- Claiming benchmark parity with multi-billion-parameter general assistants.
+## Out of scope
+
+- Multi-tenant production hosting — the local RTX 3070 server is intentionally a single-worker demo.
+- Trying to match multi-billion-parameter general assistants on broad world knowledge or competition math.

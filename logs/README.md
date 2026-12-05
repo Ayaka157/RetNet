@@ -1,4 +1,4 @@
-# logs/ — local runtime logs & offline evaluation outputs (gitignored)
+# logs/
 
 Runtime and evaluation artefacts live on disk only (gitignored).
 

@@ -1,4 +1,4 @@
-# data_cache/ — local data artefacts (gitignored)
+# data_cache/
 
 Tokenized datasets and validation packs live on disk only (gitignored).
 

@@ -1,4 +1,4 @@
-# tasks/ — legacy v21 run configs
+# tasks/
 
 Flat directory: one JSON per legacy `v21` training run plus its stage config, read by `run_task.py` and `retnet_hf/plan.py`.
 

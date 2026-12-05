@@ -1,4 +1,4 @@
-# scripts/ — data, training & evaluation tooling
+# scripts/
 
 Active tooling for both the current **SWA-RetNet-v2 / Tide** mainline and the legacy **v21** baseline.
 
