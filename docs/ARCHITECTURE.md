@@ -1,148 +1,98 @@
-# ARCHITECTURE — model, training stack, data formats, serving
+# ARCHITECTURE — models, training stacks, data formats, serving
 
-Code parts: `retnet/` (runtime v2) and `retnet_hf/` (hf v2); entry points `run_task.py` and `play_v2.py`;
-serving `serve/`. Versions: [`../VERSIONS.md`](../VERSIONS.md). Directory ownership:
-[`DIRECTORY_MAP.md`](DIRECTORY_MAP.md).
+This repository hosts two RetNet-family model architectures:
+- **Current mainline:** **SWA-RetNet-v2 (513M, 4k context)** and its SFT v3 chat model **Tide (汐)** (`retnet_hf/modeling_retnet_v2.py`, `scripts/retnet_v2/`, `serve/v2_runtime.py`).
+- **Legacy baseline:** **v21 scalar RetNet (504M, 2k / 16k)** (`retnet/`, `retnet_hf/modeling_retnet.py`, `run_task.py`, `tasks/`), retained for reproducibility and side-by-side serving comparison.
 
-## 1. The model
+Authority: [`../CANONICAL.md`](../CANONICAL.md) · versions: [`../VERSIONS.md`](../VERSIONS.md) · directory ownership: [`DIRECTORY_MAP.md`](DIRECTORY_MAP.md).
 
-RetNet-0.5B, 504,179,896 parameters, implemented twice against the same math: `retnet/model.py`
-(handwritten core, used by serving and older entry points) and `retnet_hf/modeling_retnet.py`
-(HuggingFace-format wrapper used by the Trainer). Only `nn.Linear`, `nn.Embedding`, `nn.LayerNorm`,
-`nn.GroupNorm`, `nn.Dropout` are used.
+---
 
-```
-vocab            20,000  ByteLevel BPE (data_cache/chat_pack_v13/bpe_tokenizer.json currently)
-d_model          1,408
-layers           20
-heads            22          key_dim 64 / head; value_dim 2,816 total
-ffn_dim          2,816
-chunk_size       128
-context          2,048 trained (16,384 in the long-context export)
-dtype            bf16 training/decoding; fp32 for γ, positions and normalisation statistics
-```
+## 1. Current mainline — SWA-RetNet-v2 (513M)
 
-Retention, from the paper (arXiv 2307.08621):
+Implemented in `retnet_hf/modeling_retnet_v2.py` with reference kernels in `retnet_hf/delta_kernel.py`. Parameter names and `state_dict` are identical across Linux CUDA high-speed kernels (`fla` Triton, PyTorch `FlexAttention`, `liger-kernel`) and portable Windows/CPU pure-PyTorch fallback.
 
-```
-S_n   = γ · S_{n-1} + K_n^H V_n                   (recurrent form, O(1) state per layer)
-R_n   = Q_n S_n
-D_nm  = γ^(n-m)  if n ≥ m else 0                  (parallel form, masked causal decay)
-γᵢ    = 1 − 2^(−5−i)                              (multi-scale init per head, then learnable)
-MSR   = (swish(X W_G) ⊙ GroupNorm_h(heads)) W_O
+```text
+params       513,081,852 (tied input/output embeddings, 41.94M = 8.17%)
+layers       24 total = 19 Multi-Scale Gated Delta-Retention + 5 Local SWA GQA ([4, 9, 14, 19, 23], W=512)
+width        d_model 1,280; 10 heads (head_dim 128, kv_heads 2 for SWA); SwiGLU 3,200; depthwise conv k=4
+vocab        32,768 bilingual ZH+EN BPE (special IDs 0..9 incl. 8:<|think|>, 9:<|/think|>)
+context      4,096 trained (2k WSD stable -> 4k cosine decay)
+decode cache strict O(1) = 14.79 MiB constant per sequence (11.88 MiB FP32 Delta state + 2.50 MiB BF16 SWA ring buffer + 0.42 MiB BF16 Conv1d buffer)
+precision    BF16 autocast compute, FP32 master AdamW, FP32 gates/state; dropout 0.0 in pretraining
 ```
 
-Design decisions that are load-bearing (do not change casually):
+### Key architectural mechanisms
 
-- **Three forward forms over one set of weights:** parallel (prefill), chunkwise (training; closed-form
-  state scan in `retention_fast.py`), recurrent (token-by-token decoding). They agree in value but not
-  bit-for-bit at production scale; tests assert `1e-4` only at toy scale.
-- **γ is a learnable `nn.Parameter` (`use_gla=true`) and must stay fp32.** bf16 near 1.0 has 8-bit
-  resolution and collapses heads onto exactly 1.0, erasing the multi-scale structure. 1-D parameters
-  (γ, gate vectors) are excluded from weight decay (`no_decay_1d`).
-- **xPos relative position:** the paper's complex rotation is implemented as an equivalent real 2-D
-  rotation (`_rotations`/`_project_and_rotate`), with positions and frequencies kept in fp32.
-- **Width growth through `GrowthLayerNorm`:** a narrower checkpoint is widened with new input columns
-  zeroed so the wider model is function-preserving at step 0. The historical defect (`gamma_new = 0`
-  stops its own gradient) is why the v21 checkpoint had 338 M dead parameters; the repair round revived
-  them with `scripts/repair/plan_surgery.py` and verified `max|Δlogits| = 0` at step 0.
-- **Optional GLA-S gate (`gla_rank > 0`)** is implemented (`retnet_hf/gla_kernel.py`,
-  `gla_train_patch.py`); no released checkpoint uses it (`gla_rank: 0`). The 2026-11-12 8k branch adds
-  chunkwise prefill + recurrent-decode GLA serving support and a converted
-  `base_8k_c1_gla8` lab checkpoint; it is still an experimental route, not a release.
+1. **Multi-Scale Gated Delta-Retention (19/24 layers):** Replaces scalar additive retention with an input-dependent erase-and-overwrite Delta rule:
+   $$S_t = \alpha_t S_{t-1} + \beta_t k_t \left(v_t^\top - \alpha_t k_t^\top S_{t-1}\right), \qquad o_t^\top = q_t^\top S_t$$
+   with L2-normalized $q_t, k_t \in \mathbb{R}^{128}$, FP32 log-decay $g_t \le 0$ ($\alpha_t = e^{g_t}$) initialized to RetNet's multi-scale geometric bias $1 - 2^{-5-h}$, and FP32 update rate $\beta_t = 2\sigma(z_{\beta,t}) \in (0, 2)$. Parallel chunkwise training ($C=64$) uses the exact WY representation so training and recurrent decoding share one mathematical recurrence.
+2. **Local Sliding-Window GQA Attention (5/24 layers at `[4, 9, 14, 19, 23]`):** `W=512`, `10` query heads / `2` KV heads, QK-RMSNorm, RoPE (`base=100,000`). Uses compiled `FlexAttention` during training and a fixed-size `W=512` ring buffer during decoding — zero global KV cache growth.
+3. **Short Depthwise Causal Conv1d (`k=4`) + SiLU:** Applied to Q/K/V before mixing for local n-gram induction and clean formatting/stopping.
+4. **Backbone:** Pre-RMSNorm, Gated Head-RMSNorm on Delta outputs, fused SwiGLU (`gu_proj` + `down_proj`, `ffn_dim=3200`), and residual output scaling $0.02 / \sqrt{2L}$.
 
-## 2. Training stack (`retnet_hf/`)
+See [`RETNET_V2_DESIGN.md`](RETNET_V2_DESIGN.md) for the full design rationale and ablation results.
 
-### 2.1 Training environment
+---
 
-Large-scale training runs on multi-GPU Linux nodes (2× RTX PRO 6000 96 GB, DDP, BF16); the local workstation (single 8 GB RTX 3070) is used for development, unit tests, small evaluations, and local chat serving (`serve/`).
+## 2. SWA-RetNet-v2 training & data stack (`scripts/retnet_v2/`)
 
-```
-CPU data build  →  multi-GPU training (2× RTX PRO 6000, DDP, bf16)
-        →  gate evaluation + export  →  local RTX 3070 serves the chat model (serve/, 127.0.0.1:8077)
+```text
+CPU data build (scripts/retnet_v2/build_pretrain_data.py, build_sft_v3.py)
+  -> Multi-GPU Linux DDP training (train_v2.py, train_sft_v3.py; 2x RTX PRO 6000, BF16 + FP32 master AdamW)
+  -> Offline evaluation (eval_context_v2.py, eval_full_comparison.py)
+  -> Local serving on single 8 GB RTX 3070 (serve/, 127.0.0.1:8077/play/)
 ```
 
-- **Training hardware:** 2× RTX PRO 6000 96 GB for main pretraining and SFT runs; 1× RTX 3090 24 GB for small probes.
-- **Local machine (RTX 3070 8 GB):** development, tests, evaluation, and inference/serving.
-- **Stage-by-stage:** data builders (`scripts/`, CPU-only) → `scripts/retnet_v2/` (current SWA-RetNet-v2) or `run_task.py` + `tasks/` (legacy v21) → `retnet_hf/` (model/trainer) → evaluators.
+- **Pretraining shards (`uint16` `.bin`):** Contiguous 32k BPE token streams split into fixed shards across `en_edu` (42%), `zh_edu` (24%), `zh_hq` (20%), and `math` (14%), plus disjoint `val/*.bin` shards. `train_v2.py` samples deterministic windows via `seed + step * 1009 + micro_idx * 37 + rank * 7919` for reproducible WSD resumption.
+- **SFT v3 packed format (`train/val.{ids.npy, wcode.npy, meta.jsonl}`):** `uint16` token rows of length `4096 + 1` paired with `uint8` weight codes:
 
-The launcher/stack itself:
+| `wcode` | Meaning | Training objective |
+| :---: | --- | --- |
+| `0` | Padding | Ignored (`0.0`) |
+| `1` | Bilingual dialogue assistant turns (`zh_chat`, `en_chat`) | `dialogue` loss (`weight 0.44`) |
+| `2` | Prompt, system block, and **all memory-trajectory filler turns** | **Strictly masked (`0.0`)** |
+| `3` | Continuous 1k/2k/4k pretraining replay (`lm`) | `lm` loss (`weight 0.14`) |
+| `4` | Target answer tokens in long-context update/correction/abstention (`memory`) | `memory` loss (`weight 0.14`) |
+| `5` | Tide persona, bilingual CoT (`<|think|>`/`<|/think|>`), 5-mode calibration (`tide`) | `tide` loss (`weight 0.28`) |
 
-```
-run_task.py --config tasks/<run>.json
-  └─ reads the run config (model_dir, output_dir, plan, nproc, batch, precision, compile, …)
-  └─ retnet_hf/train.py  (one process per GPU under DDP)
-        ├─ retnet_hf/modeling_retnet.py   model + fused-CE interlock + GLA routing
-        ├─ retnet_hf/plan.py              stage plan: data_dir, steps, LR, save/eval cadence
-        ├─ retnet_hf/data.py              PackedChatDataset / flat-shard stages
-        └─ callbacks: preflight (surgery manifest), SlabAudit (liveness), GammaGuard,
-           control flags (continue/stop/save), optional freeze hooks, LR group setup
-```
+See [`TIDE_SFT_V3.md`](TIDE_SFT_V3.md), [`DATA.md`](DATA.md), and [`TRAINING.md`](TRAINING.md).
 
-- **Plan runner.** `tasks/plan_*.json` describes stages: `{name, data_dir, mode: flat|packed, steps,
-  min_shards}` plus seq_len, LR schedule, save/eval cadence and val dir. `retnet_hf/plan.py` can reload
-  the plan at stage boundaries (stage budgets, LR curve, max steps) without restarting the process; this
-  is how v21 moved from one corpus to another mid-run and how the repair R1/R2 stages are chained.
-- **Run configs** (`tasks/repair_v21_r1.json`, …) fix DDP/bf16/chunkwise/`fast_chunkwise`,
-  `adamw_bnb_8bit`, `save_total_limit`, compile mode and the plan to follow.
-- **Guard rails added by the 2026-10 repair round:** surgery-manifest preflight, DDP-safe `SlabAudit`
-  (gradient hooks, 1,920 slabs, hard-exit on dead slabs after step ≥5), `GammaGuard` (fp32 reload/pin),
-  absolute-LR parameter groups, freeze fallback (`scripts/repair/plan_freeze.py`), and the
-  **fused-CE interlock** (both `RETNET_FUSED_CE=1` and `RETNET_ALLOW_FUSED_CE=1` required; default is
-  chunked weighted CE).
-- **Control flags** (`retnet_hf/control.py`) let an operator stop at a step boundary or force a save via
-  files under `logs/`, avoiding a kill that would trigger `run_task.py`'s auto-restart.
+---
 
-## 3. Data formats
+## 3. Dual-model serving architecture (`serve/` — serve v4)
 
-Two on-disk layouts, both tokenised with the 20k BPE, both `int16`:
+`serve/retnet_play_server.py` is a single-worker FastAPI + SSE server binding `127.0.0.1:8077` (with optional outbound `cloudflared` tunnel):
 
-**Flat shards** (`data_cache/pretrain_v2/*.npy`, `repair_main`, `repair_anneal`, `longctx/tokens`, …) —
-a one-dimensional token stream split into ~100 M-token files (`shard_00000.npy`, …). Training slices
-rows of `seq_len + 1` from the stream; `_FlatStage` mmaps shards and excludes `*_val.npy`. Document
-boundaries were lost in the raw tokenisation of most corpora; EOS rate is audited (0.03–0.15 %).
+- **`v2` slot (`serve/v2_runtime.py`, default):** Loads `SWA-RetNet-v2-0.5B-Tide` in BF16 (strict O(1) recurrent decode, `~18–20 tok/s` and `2.02 GiB` peak VRAM at 4k on RTX 3070). Implements:
+  - Dynamic token-budget history packing (up to 64 prior turns within `4,096` tokens, always preserving the system prompt).
+  - 5-mode `<|think|>` control (`off / auto / low / medium / high`): masks token `8` in `off` mode; enforces per-mode thinking caps (`≤160 / 384 / 420 / 1024` tok) and auto-injects `<|/think|>` on cap or premature EOS.
+  - Cross-turn anti-copy guard and same-model title generation (`generate_v2_title`).
+- **`v21` slot (legacy comparison):** Uses `play_v2.py` (`encode_prompt_ids` shared with `retnet/chat.py`) to serve `v21.3-chat` (`2k` context) in the same UI for side-by-side comparison.
+- **Accounts & persistence (`serve/play_store.py`, `serve/play_titles.py`):** SQLite WAL database (`logs/play_accounts.db`, PBKDF2-HMAC-SHA256 passwords, hashed HttpOnly cookie sessions, saved conversations/messages, auto-generated titles, JSON/TXT export & import). Anonymous visitors use temporary client-held chats only.
+- **Frontend (`serve/index.html`):** Standalone HTML/JS UI (read per request) with top-bar model switcher, 5-mode thinking selector, Markdown + KaTeX rendering, collapsible `<think>` blocks, and cancellable SSE streaming.
 
-**Packed rows** (`data_cache/chat_pack_v13`, `longctx/mixA1|mixA2|chat16k`, `needle/*`, `val_pack`) —
-`train.ids.npy` shape `(rows, seq_len+1)` int16 plus `train.wcode.npy` shape `(rows, seq_len+1)` uint8,
-`val` splits the same. Row layout: `[x_0 … x_seq]`; `input_ids = row[:-1]`, `labels = row[1:]`.
-Per-token weight codes:
+See [`DEPLOY.md`](DEPLOY.md) for API and operational details.
 
-| wcode | meaning | loss |
-| --- | --- | --- |
-| 0 | padding | no loss |
-| 1 | assistant reply / target text | weighted 1.0 |
-| 2 | prompt, persona, context | down-weighted (`prompt_loss_weight` 0.1) |
-| 3 | plain replay text | weighted 1.0 |
+---
 
-Long-context packs add `row_doc.npy` (document id per row) so the evaluator can measure within-document
-by-position loss; needle packs follow the exact evaluator template (context + one needle + query +
-5-digit answer, wcode 2/1/2/1). Full inventory: [`DATA.md`](DATA.md).
+## 4. Legacy v21 architecture & training stack (504M scalar RetNet)
 
-## 4. Serving path (`serve/`)
+Retained for comparison and historical reproducibility:
 
-`serve/retnet_play_server.py` is a FastAPI app that streams tokens over SSE:
+- **Model (`retnet/model.py` & `retnet_hf/modeling_retnet.py`):** `504,179,896` parameters, 20 layers, `d_model=1408`, 22 heads (`d_k=64`, `d_v=128`), `ffn_dim=2816` GELU, `chunk_size=128`, 20k ByteLevel BPE (`retnet/tokenizer.py`), xPos relative positions, `GrowthLayerNorm`, and learnable per-head scalar decay $\gamma_i$ kept in FP32.
+  - Three forward forms: parallel (prefill), chunkwise (training, closed-form scan in `retnet_hf/retention_fast.py`), and recurrent (decoding).
+  - Optional experimental GLA-S gate (`retnet_hf/gla_kernel.py`, `gla_train_patch.py`; `gla_rank=0` on all released checkpoints).
+- **Training stack (`run_task.py` + `tasks/` + `retnet_hf/train.py`):** Hot-loadable stage plans (`retnet_hf/plan.py`), external control flags (`retnet_hf/control.py`), `PackedChatDataset` (`retnet_hf/data.py`), and repair-round guards: surgery-manifest preflight, DDP-safe `SlabAudit`, `GammaGuard` (`no_decay_1d`), optional freeze fallback, and the **fused-CE interlock** (default chunked weighted CE; fused path requires both `RETNET_FUSED_CE=1` and `RETNET_ALLOW_FUSED_CE=1`).
+- **Legacy data formats (20k BPE, `int16`):** Flat shards (`*.npy`) and packed rows (`train.ids.npy` + `train.wcode.npy`, where `wcode=2` down-weighted prompts at `0.1`).
 
-- **Prompt encoding is shared, not reimplemented.** The server imports `encode_prompt_ids` from
-  `play_v2.py` (the same encoder training uses through `retnet/chat.py`), so token boundaries cannot
-  drift between training and inference.
-- **Multiturn context is passed as token ids, not text** — decode→encode is not identity in this
-  vocabulary (`<`, `>`, `/` are special tokens).
-- **Accounts and history (serve v3):** `serve/play_store.py` owns a SQLite store (PBKDF2 users, hashed
-  cookie sessions, conversations, messages with `reply_ids` + per-turn `meta`); logged-in chats send a
-  `conversation_id`, the server rebuilds the multi-turn prompt from the DB and the worker thread saves the
-  exchange. Anonymous visitors keep the stateless client-history path. `serve/play_titles.py` queues a
-  ≤24-token title generation on the same worker after the first exchange, using the same loaded weights.
-- **Single worker thread + FIFO queue** (one generation at a time); decoding uses the recurrent path,
-  so per-token cost does not grow with context. On the local RTX 3070 it serves bf16 at ~25–34 tok/s.
-- **Model:** `checkpoints/posttrain/chat_main_v211_replay`, context 2048, bf16, one worker, `--root_path /play`.
-- Public access is a cloudflared tunnel to `127.0.0.1:8077` (the backend never listens on a public
-  interface). Deployment details, accounts API, export/import format and UI features:
-  [`DEPLOY.md`](DEPLOY.md) §5–6.
+Full diagnosis of why scalar retention hit a structural wall at 16k retrieval is in [`ANALYSIS.md`](ANALYSIS.md) / [`ANALYSIS.zh-CN.md`](ANALYSIS.zh-CN.md).
+
+---
 
 ## 5. Package boundary rules
 
-- `retnet/` owns format/model math and is imported by both serving and scripts; `retnet_hf/` is the only
-  training stack. Do not duplicate a module across the two.
-- `scripts/` conventions: flat active scripts + only `repair/` and `longctx/` sub-pipelines. No new
-  nesting without a plan-round decision; stale scripts go to `archive/20261028_reorg/scripts_legacy/`.
-- `bench/` stays flat; `tasks/` stays flat JSON; `tests/` stays flat pytest modules.
+- `retnet_hf/` owns both HF-compatible model implementations (`modeling_retnet_v2.py` + `delta_kernel.py` for current v2; `modeling_retnet.py` + legacy Trainer stack for v21).
+- `retnet/` owns the legacy v21 core runtime and chat encoder (`model.py`, `tokenizer.py`, `chat.py`, `packing.py`, `flatdata.py`). Do not duplicate modules across `retnet/` and `retnet_hf/`.
+- `scripts/` contains active flat utilities plus the `retnet_v2/` mainline pipeline and legacy `repair/`, `longctx/`, `posttrain/`, `longctx8k/`, `longdialog/` sub-pipelines.
+- `bench/` stays flat; `tasks/` holds flat legacy v21 JSON run/plan configs; `tests/` stays flat pytest modules.

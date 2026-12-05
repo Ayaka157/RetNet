@@ -1,140 +1,139 @@
-# REPRODUCTION — how the current numbers were produced, and how to re-run them
+# REPRODUCTION — reproducing SWA-RetNet-v2 / Tide and legacy v21 results
 
-Everything here was executed on the 2026-10-27/28 mainline. Exact versions of the code and data are
-pinned by [`../VERSIONS.md`](../VERSIONS.md) and [`DATA.md`](DATA.md); commands are the same as
-[`../RUNBOOK.md`](../RUNBOOK.md), with the measured settings and expected outputs added.
+Exact commands, hardware profiles, and expected measured outputs for reproducing the current **SWA-RetNet-v2 / Tide (SFT v3)** mainline and the legacy **v21** line.
+Versions: [`../VERSIONS.md`](../VERSIONS.md) · Data specs: [`DATA.md`](DATA.md) · Results: [`RESULTS.md`](RESULTS.md).
+
+---
 
 ## 1. Environment
 
-| Item | Local (this machine) | Training instance (2026-10-27/28) |
+| Component | Local workstation (dev / eval / serve) | Multi-GPU training host (Linux) |
 | --- | --- | --- |
-| Python | `C:\Tools\Miniconda3\envs\AI\python.exe` (3.12) | `/root/miniconda3/bin/python` 3.12.3 (`export PATH=/root/miniconda3/bin:$PATH`) |
-| GPU | RTX 3070 8 GB (serving/tests) | 2 × RTX PRO 6000 Blackwell 96 GB, driver 580.82.09, 208 vCPU, 1,007 GB RAM |
-| torch / transformers | torch 2.10-ish local | torch 2.8.0+cu128, transformers 4.57.6, bitsandbytes 0.50.2, accelerate 1.15.0, safetensors 0.8.0 |
-| Storage | E: drive only for big files | 100 GB data disk (92 GB free), system disk 30 GB |
-| Required env | — | `RETNET_FAST_CHUNKWISE=1`, `TORCHINDUCTOR_CACHE_DIR=/tmp/inductor_cache`; **never** `RETNET_FUSED_CE` |
+| Python | Python 3.12 | Python 3.12 |
+| GPU | 1× RTX 3070 8 GB (or any CUDA GPU for eval/serve; CPU suffices for tests and data builders) | 2× RTX PRO 6000 96 GB (DDP, BF16) |
+| Core packages | `torch`, `transformers`, `safetensors`, `tokenizers`, `fastapi`, `uvicorn`, `pytest` (`requirements.txt`) | Above + `flash-linear-attention` (`fla`), `liger-kernel`, PyTorch `FlexAttention` |
+| Compile cache | — | Set `TORCHINDUCTOR_CACHE_DIR` to reuse Inductor autotune across restarts |
 
-`RETNET_FAST_CHUNKWISE` must be set for training; tests must run **without** it (the legacy
-`test_growth_trainable` path hits the torch-2.8 inference-tensor limitation). `RETNET_FUSED_CE` must be
-absent — the fused-CE backward is wrong in this environment (see [`TRAINING.md`](TRAINING.md) §6).
-
-## 2. Data prerequisites
-
-Canonical packs ([`DATA.md`](DATA.md) has shapes/tokens):
-
-- `data_cache/pretrain_v2` — 56 warm-up/main train shards (2,811,343,623 tokens) + 6 val shards.
-- `data_cache/chat_pack_v13` — 269,561 × 2,049 train rows + 833 × 2,049 val rows, 552,330,489 tokens.
-- `data_cache/repair_main` / `repair_anneal` — hardlink farms of `pretrain_v2` (rebuilt with
-  `scripts/repair/plan_build_data.py --mode mixes`; do not upload, rebuild on the instance).
-- `data_cache/val_pack` — 2,175 × 2,049 rows = the 4,454,400-token criterion (`--mode valpack`).
-- `data_cache/longctx` — `tokens/` (three long-document token streams), `longdocs_l1/` (13,053 packed
-  rows @ 16,385, 166,416,471 real tokens), `val_docs/` (540 holdout docs). The A1/A2/A3 training mixes
-  (`mixA1`, `mixA2`, `chat16k`) and the 100-row `val_16k_flat` monitor pack are **rebuilt** with
-  `python scripts/longctx/build_longctx_data.py mixes --seq-len 16384` (they were instance-side during
-  the run; only the durable packs were pulled back).
-- `data_cache/needle` — `train_16k` (2,000 rows), `train_8k` (800 rows), `val_16k` (200 rows), all at
-  their seq_len + 1 width; rebuilt with `scripts/longctx/build_needle_data.py`.
-- Tokenizer: `data_cache/chat_pack_v13/bpe_tokenizer.json` (20k BPE; used by every pack and by serving).
-
-Data audit before any paid run: `plan_build_data.py --mode audit` must print `ALL PASS`
-(EOS id-2 rate 0.03–0.15 %, `val_pack` shapes exact). The measured rates were 0.11211 % (main) /
-0.11851 % (anneal) on the 1,000-row sample.
-
-## 3. Re-running the repair round (v21.1)
+Install dependencies and run the verification suite from the repository root (without `RETNET_FAST_CHUNKWISE` or `RETNET_FUSED_CE` exported):
 
 ```powershell
-# 0) free local preparation
+python -m pip install -r requirements.txt
+python -m pytest tests -q
+```
+
+---
+
+## 2. Reproducing SWA-RetNet-v2 & Tide (SFT v3)
+
+### 2.1 Architecture ablation (local GPU, ~minutes)
+
+```bash
+python scripts/retnet_v2/ablation_gate0.py
+```
+Expected: `swa_retnet` achieves loss `~0.46`, Overwrite-MQAR `~99.7%`, Overwrite `100.0%` (vs scalar `retnet_vanilla` `~37.4% / 49.5%`).
+
+### 2.2 Pretraining (`SWA-RetNet-v2-0.5B-Base`, 5.45B tokens)
+
+```bash
+# 1. Build 32k bilingual BPE tokenizer and 7.58B tokenized sharded corpus + 10M disjoint val
+python scripts/retnet_v2/build_pretrain_data.py --out-dir ./data/retnet_v2_data
+
+# 2. Stage 3A — 2k WSD Stable (18,000 steps, 4.719B tok, 262,144 tok/step)
+torchrun --standalone --nproc_per_node=2 scripts/retnet_v2/train_v2.py \
+  --data-dir ./data/retnet_v2_data --out-dir ./runs/v2_2k \
+  --seq-len 2048 --batch-size 16 --grad-accum 4 --max-steps 18000 \
+  --warmup-steps 500 --peak-lr 6e-4 --min-lr 6e-5 --seed 20261127
+
+# 3. Stage 3B — 4k WSD Cosine Decay (+2,800 steps, 5.453B cumulative tok)
+torchrun --standalone --nproc_per_node=2 scripts/retnet_v2/train_v2.py \
+  --data-dir ./data/retnet_v2_data --out-dir ./runs/v2_4k \
+  --resume ./runs/v2_2k/milestone_wsd_stable_2k \
+  --seq-len 4096 --batch-size 8 --grad-accum 4 --max-steps 20800 \
+  --decay-start 18000 --peak-lr 6e-4 --min-lr 6e-5 --seed 20261127
+```
+
+Expected on 2× RTX PRO 6000 (`~85.7k tok/s`):
+- Stage 3A (`15.41h`): 2k val CE mean **`2.7649`** (`en_edu 2.986 / zh_edu 2.984 / zh_hq 3.014 / math 2.075`).
+- Stage 3B (`2.40h`): 4k val CE mean **`2.6035`** (`2.844 / 2.830 / 2.801 / 1.939`), `α_max ≈ 0.999948`.
+
+### 2.3 SFT v3 — Tide (`SWA-RetNet-v2-0.5B-Tide`, 5,600 steps)
+
+```bash
+# 1. Build clean bilingual 4k SFT v3 dataset (132,919 train / 2,612 val rows)
+python scripts/retnet_v2/build_sft_v3.py \
+  --tokenizer ./data/retnet_v2_data/tokenizer_32k.json \
+  --pretrain-dir ./data/retnet_v2_data \
+  --out-dir ./data/retnet_v2_sft_v3
+
+# 2. Train 5,600 steps DDP from clean 4k Base
+torchrun --standalone --nproc_per_node=2 scripts/retnet_v2/train_sft_v3.py \
+  --base-model ./runs/v2_4k/milestone_base_4k \
+  --sft-dir ./data/retnet_v2_sft_v3 \
+  --tokenizer ./data/retnet_v2_data/tokenizer_32k.json \
+  --out-dir ./runs/sft_v3_tide \
+  --batch-size 8 --grad-accum 4 --max-steps 5600 \
+  --warmup-steps 200 --peak-lr 3e-5 --min-lr 2.5e-6
+```
+
+Expected on 2× RTX PRO 6000 (`~85.9k tok/s`, `4.58h`):
+- Held-out SFT v3 val (`step 5,600`): `weighted 1.6366`, `dialogue 1.7677`, `tide 1.7376`, `memory 0.0168`, `lm 2.6420`.
+
+### 2.4 Evaluation-only reproduction (single 8 GB GPU)
+
+Download published weights from Hugging Face (`Ayaka157/SWA-RetNet-v2-0.5B-Base`, `Ayaka157/SWA-RetNet-v2-0.5B-Tide`) and run:
+
+```powershell
+# 4k beyond-SWA two-arm context gain (expect Tide EN +0.0565, ZH +0.0254; Base EN +0.0480, ZH +0.0332)
+python scripts/retnet_v2/eval_context_v2.py --model <ckpt-dir> --tokenizer <tokenizer_32k.json> --val-en <en_edu.bin> --val-zh <zh_edu.bin> --windows 24
+
+# Head-to-head 14-item structured suite + O(1) VRAM & throughput scaling
+python scripts/retnet_v2/eval_full_comparison.py
+```
+
+### 2.5 Compute profile (SWA-RetNet-v2 mainline, 2× RTX PRO 6000)
+
+| Phase | Wall clock | Throughput |
+| --- | :---: | :---: |
+| Pretrain Stage 3A (2k WSD Stable, 18,000 steps, 4.72B tok) | `15.41 h` | `85.8k tok/s` |
+| Pretrain Stage 3B (4k WSD Decay, +2,800 steps, +0.73B tok) | `2.40 h` | `85.7k tok/s` |
+| SFT v3 Tide (5,600 steps, 4k packed, 132.9k rows) | `4.58 h` | `85.9k tok/s` |
+| Local evals (4k two-arm + 14-item + O(1) scaling on RTX 3070) | `< 15 min` | `18–20 tok/s` |
+
+---
+
+## 3. Reproducing legacy v21 results (`v21.1`, `v21.2`, `v21.3-chat`)
+
+For legacy v21 training runs (`run_task.py --config tasks/<run>.json`), export `RETNET_FAST_CHUNKWISE=1` and **never export `RETNET_FUSED_CE`**.
+
+```powershell
+# Legacy v21 data preparation & audit (20k BPE packs)
 python scripts/repair/plan_build_data.py --mode mixes
 python scripts/repair/plan_build_data.py --mode valpack
 python scripts/repair/plan_build_data.py --mode audit
-python -m pytest tests -q                              # mainline suite must be green
 
-# 1) surgery + verification (on the instance, or locally on CPU for the identity gate)
-python scripts/repair/plan_surgery.py --src checkpoints/retnet_500m_v21_export `
-    --dst checkpoints/repair_v21/revived --gamma-heads design --gamma-live keep --seed 1234
-python scripts/repair/plan_verify.py identity          # expect max|Δlogits| = 0.0 (CPU fp32)
-python scripts/repair/plan_verify.py audit --seq 128 --steps 5   # 0 dead slabs at steps 2/5
-python scripts/repair/plan_surgery.py --gamma-only --gamma-top top4:0.98   # revived_g1 (step-0 cost +0.0194)
+# Repair round (v21.1: surgery -> R1 54k -> R2 27k; expect criterion 3.5027 -> 2.4885)
+python scripts/repair/plan_surgery.py --src checkpoints/retnet_500m_v21_export --dst checkpoints/repair_v21/revived --gamma-heads design --gamma-live keep --seed 1234
+python run_task.py --config tasks/repair_v21_r1.json
+python run_task.py --config tasks/repair_v21_r2.json
 
-# 2) mandatory P0.5 A/B (2 × 2,000 steps, full criterion)
-python run_task.py --config tasks/repair_p05_rev.json
-python run_task.py --config tasks/repair_p05_ctl.json   # needs RETNET_ALLOW_DEAD_SHELL=1
-# GO if gap = Δ_rev − Δ_ctl ≤ +0.02; measured −0.0351 → revive-first
-
-# 3) R1 (54k) then R2 (27k), fresh from their own start dirs (not --resume across runs)
-python run_task.py --config tasks/repair_v21_r1.json    # gates G1@14k, G2@54k
-python run_task.py --config tasks/repair_v21_r2.json    # gate G3@C-end (22k), G4 after chat (5k)
-```
-
-Expected gates (measured): P0.5 rev 3.5221→2.9943 vs ctl 3.5027→3.0100; G1 **2.7270**; G2 **2.5209**;
-G3 **2.4885**; G4 chat-val **2.2573** (post-chat held-out 2.5898). Throughput 1.56–1.70 it/s at
-65,536 tokens/step on 2× PRO 6000. Export = strip `_orig_mod.` prefixes → 365 keys, 0 prefixed, finite
-loss on real val tokens. Full command detail: `docs/archive/plans-2026-10/repair_v21/EXECUTION_CHECKLIST.md`.
-
-## 4. Re-running the long-context round (v21.2)
-
-```powershell
-# data (CPU): token streams -> L1 rows + holdout docs -> A1/A2/A3 mixes
-python scripts/longctx/build_longctx_data.py docs  --seq-len 16384
+# 16k long-context round (v21.2: 13k steps @ 16k; expect 2k 2.5524, 16k long-tail 2.5942, needle 0.0978)
+python scripts/longctx/build_longctx_data.py docs --seq-len 16384
 python scripts/longctx/build_longctx_data.py mixes --seq-len 16384
-
-# gamma calibration: C1 candidate (top-1 head/layer -> max(gamma, 0.99995))
-python scripts/longctx/calibrate_gamma.py --src checkpoints/retnet_500m_repair_heldout `
-    --dst checkpoints/longctx/base_g16k --candidate C1
-# step-0 cost gate: measure 2k criterion on the dev slice; C1 cost was +0.0243 (gate <= +0.10)
-
-# training: 13,000 steps @ 16,384 (A1 7,000 -> A2 4,500 -> A3 1,500), DDP 2, batch 2/GPU
 python run_task.py --config tasks/longctx_run.json
 
-# gates: 2k criterion, within-doc by-position, needle, gamma-revert control (eval slice)
-python scripts/longctx/longctx_eval.py --model checkpoints/longctx_16k --tag g4 --all
-python scripts/longctx/longctx_eval.py --model checkpoints/longctx_16k --tag revert `
-    --gamma-revert-to checkpoints/retnet_500m_repair_heldout --gamma-manifest <C1 manifest> --bypos
+# Legacy eval-only checks
+python scripts/repair/plan_eval.py --model <v21-ckpt> --tag eval --by-position --ctx-ablation
+python scripts/longctx/chat_val.py --model <v21-chat-ckpt> --tag chat
+python scripts/longctx/longctx_eval.py --model <v21-16k-ckpt> --tag g4 --all
 ```
 
-Expected: 1.55–1.67 it/s, 75.9–83.1 GiB/GPU; 2k **2.5524**; 16k long-tail **2.5942**; needle@16k
-**0.0978**; γ-revert long-tail 2.6036; 32k zero-shot long-tail 3.0214. Known deviation: G2/G3
-intermediate gates could not be recomputed because `save_total_limit=4` pruned `checkpoint-7000/10800`;
-the in-run monitor was flat and the final table stands.
+Legacy compute profile (2× RTX PRO 6000): Repair R1+R2 (81k steps) `≈ 5h`; Long-context 16k (13k steps) `≈ 2.8h`; Retrieval pilot (1.5k steps) `≈ 22 min`.
 
-## 5. Reproducing the evaluation numbers only (no training)
+---
 
-```powershell
-python scripts/repair/plan_eval.py --model checkpoints/retnet_500m_repair_heldout --tag heldout --by-position --ctx-ablation
-python scripts/repair/plan_eval.py --model checkpoints/retnet_500m_v21_export --tag base
-python scripts/longctx/chat_val.py --model checkpoints/retnet_500m_repair_chat --tag chat
-python scripts/longctx/longctx_eval.py --model checkpoints/longctx_16k --tag g4 --all
-python scripts/longctx/needle_probe.py --model checkpoints/needle_run --tag probe
-```
+## 4. Known caveats & reproducibility notes
 
-Expected: criterion **2.4885** (v21.1) and **3.5027** (v21.0); chat-val **2.2573**; longctx table as in
-[`RESULTS.md`](RESULTS.md) §2. The evaluator defaults to the 5 criterion shards (skypile excluded);
-`--all-files` reproduces the diagnostic all-6 number (≈3.5773 for v21.0) and must not be quoted as the
-criterion.
-
-## 6. Known deviations and caveats
-
-1. **Fused CE:** the default is chunked weighted CE; the fused path is disabled by interlock. Any
-   reproduction that exports `RETNET_FUSED_CE` will diverge — this was the root cause of the early
-   failures and is not a data problem.
-2. **Eval slice vs dev slice:** long-context final gates use the `--eval-slice` holdout docs (never
-   trained on); the in-run monitor used `val_16k_flat` (100 rows). Numbers from the two are close
-   (monitor 2.354/2.353 vs final long-tail table) but are not interchangeable.
-3. **γ precision:** all gate evaluations pin γ in fp32; bf16 γ changes the numbers.
-4. **Non-determinism:** bf16 + DDP + `torch.compile` means bit-exact reproduction is not expected; the
-   criterion repeats within ±0.02 across re-measures (measured 3.5027 vs published 3.5023).
-5. **Checkpoint pruning:** `save_total_limit=3–4`; plan offline gates before a run or copy the needed
-   checkpoints out.
-6. **Data staging:** on a fresh training host, upload or rebuild the tokenized data packs (`pretrain_v2`,
-   `chat_pack_v13`) before launching training.
-7. **Retrieval pilot:** 1,500 steps is not a reproduction of retrieval success — it is a documented
-   negative (needle 0.1402 vs null 0.1343, `item_acc` 0).
-
-## 7. Compute profile (2× RTX PRO 6000)
-
-| Phase | Wall clock |
-| --- | --- |
-| Repair R1 + R2 (81,000 steps @ 65,536 tok/step, 2× PRO 6000) | ≈ 5 h train + gates |
-| Long-context Tier 0 (13,000 steps @ 16k) | ≈ 2.8 h train + eval/export |
-| Retrieval pilot (1,500 steps @ 16k) | ≈ 22 min train + eval |
-| Eval-only reproduction (all gates) | a few hours on one GPU |
+1. **BF16 / DDP / `torch.compile` non-determinism:** Bit-exact replay is not expected across hardware or Triton versions; held-out CE repeats within typical BF16 noise (`±0.01–0.02`).
+2. **Legacy fused-CE interlock:** Never export `RETNET_FUSED_CE` on legacy v21 runs (wrong backward in PyTorch 2.8; interlocked off by default).
+3. **FP32 decay precision:** All evaluation scripts pin retention decay parameters in FP32 (`α_t` in v2, `γ` in v21).
+4. **Public weights available:** Full pretrained and chat weights for both `SWA-RetNet-v2` and legacy `v21` are hosted in the Hugging Face collection linked from [`../README.md`](../README.md) so evaluations and serving can be reproduced without re-training.

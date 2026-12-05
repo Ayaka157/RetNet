@@ -1,74 +1,65 @@
-# DATA — canonical data packs
+# DATA — datasets, formats, and hygiene rules
 
-`data_cache/` is gitignored: the packs live on disk only and are not part of the repository. This page
-is the canonical list — names, formats, token counts, purpose. Authority:
-[`../CANONICAL.md`](../CANONICAL.md) §3. Machine-readable inventory: `data_cache/index.json`
-(dtype/shape/provenance/live consumers/retention class per dataset) and `data_cache/INDEX.md`.
+Data artifacts live outside git (`data_cache/` and external training directories are gitignored). This document specifies the dataset schemas, token counts, and hygiene rules for both the current **SWA-RetNet-v2 / Tide** mainline and the legacy **v21** baseline.
 
-Tokenizer shared by every pack and by serving: `data_cache/chat_pack_v13/bpe_tokenizer.json`
-(ByteLevel BPE, vocab 20,000, 1,471,319 B; its sha256 is recorded in the long-context pack metadata).
+Authority: [`../CANONICAL.md`](../CANONICAL.md) · Training protocols: [`TRAINING.md`](TRAINING.md) · Reproduction: [`REPRODUCTION.md`](REPRODUCTION.md).
 
-## 1. Canonical packs
+---
 
-| Pack | Format | Size / tokens | Built by | Purpose |
+## 1. Current mainline — SWA-RetNet-v2 & Tide (32k Bilingual BPE)
+
+### 1.1 Tokenizer (`tokenizer_32k.json`)
+
+- `32,768`-token bilingual ZH+EN ByteLevel BPE (`2,474,425` bytes, SHA-256 `7e304040fd8e42bdc18d127c6ddd1c72de517ac3f46e307bb6076202b766179a`).
+- Reserved single-token special IDs:
+  `0:<|pad|>`, `1:<|bos|>`, `2:<|eos|>`, `3:<|im_start|>`, `4:<|im_end|>`, `5:<|system|>`, `6:<|user|>`, `7:<|assistant|>`, `8:<|think|>`, `9:<|/think|>`.
+
+### 1.2 Pretraining corpus (`scripts/retnet_v2/build_pretrain_data.py`)
+
+Contiguous `uint16` binary shards (`train/*.bin` — 77 shards, `7.58B` total clean tokens; `val/*.bin` — 4 disjoint validation shards, `10M` tokens total):
+
+| Pool | Sampling weight | Shards (`train/`) | Source family |
+| --- | :---: | :---: | --- |
+| `en_edu` | `42%` | 32 (`en_edu_0000..0031.bin`) | English educational web (`FineWeb-Edu` family) |
+| `zh_edu` | `24%` | 18 (`zh_edu_0000..0017.bin`) | Chinese educational web (`Chinese-FineWeb-Edu-v2`) |
+| `zh_hq` | `20%` | 16 (`zh_hq_0000..0015.bin`) | High-quality Chinese (`BAAI/CCI3-HQ`) |
+| `math` | `14%` | 11 (`math_0000..0010.bin`) | Mathematical web & reasoning (`HuggingFaceTB/finemath`) |
+
+`SWA-RetNet-v2-0.5B-Base` consumed `5.453B` unique tokens (`4.719B` @ 2k WSD stable + `0.734B` @ 4k cosine decay) from this `7.58B` pool.
+
+### 1.3 Tide SFT v3 dataset (`scripts/retnet_v2/build_sft_v3.py`)
+
+Packed 4k rows: `train.ids.npy` / `val.ids.npy` (`uint16`, width `4097`), `train.wcode.npy` / `val.wcode.npy` (`uint8`, width `4097`), plus `train.meta.jsonl` / `val.meta.jsonl`, `manifest.json`, and `samples_preview.md`.
+Total: **`132,919` train rows** and **`2,612` entity-disjoint val rows** (`97.10M` supervised tokens + `30.80M` strictly masked `code=2` context/filler tokens):
+
+| Pool | `wcode` | Train rows | Supervised tokens | Sources |
+| --- | :---: | :---: | :---: | --- |
+| `zh_chat` | `1` (`dialogue`) | `50,854` | *(52.09M combined)* | `opencsg/smoltalk-chinese` (16 subsets), `swift/Chinese-Qwen3-235B-2507-Distill-data-110k-SFT`, `short_switch_zh` |
+| `en_chat` | `1` (`dialogue`) | `32,715` | *(combined above)* | `HuggingFaceTB/smoltalk` (7 clean subsets, excluding `systemchats-30k`), `short_switch_en` |
+| `tide` | `5` (`tide`) | `25,669` | `15.63M` | `liucong/Chinese-DeepSeek-R1-Distill-data-110k-SFT` (`score >= 8`), `Magpie-Align/Magpie-Reasoning-V2-250K-CoT-Deepseek-R1-Llama-70B`, curated Tide persona / commonsense / playful riffing / 5-mode calibration |
+| `memory` | `4` (`memory`), fillers `2` | `11,681` | `0.79M` (`30.80M` masked) | 0–3.5k bilingual fact updates, corrections, condition-choice, abstention, roleplay |
+| `lm` | `3` (`lm`) | `12,000` | `28.58M` | 1024/2048/4096 continuous pretraining replay |
+
+### 1.4 Mainline data hygiene rules
+
+1. **Strict filler masking (`code=2`):** Every filler assistant turn inside long-context memory trajectories is masked to zero loss, eliminating the short-turn Chinese echo defect seen in SFT v2.
+2. **Balanced `<|think|>` audit:** `16,370 / 16,370` train CoT rows and `350 / 350` val CoT rows are verified 100% paired (`8:<|think|>` and `9:<|/think|>`).
+3. **Entity-disjoint validation:** Memory update/correction validation rows use strictly disjoint entities from training rows.
+4. **Noise & roleplay filtering:** `BAD_NOISE_RE` filters malformed roleplay, age/safety template artifacts, and broken formatting before packing.
+
+---
+
+## 2. Legacy baseline — v21 data packs (20k BPE, `data_cache/`)
+
+Retained for legacy v21 comparison and reproducibility. All active v21 packs use `data_cache/chat_pack_v13/bpe_tokenizer.json` (20,000-token ByteLevel BPE, `int16` token IDs):
+
+| Pack | Format | Size / tokens | Builder | Purpose |
 | --- | --- | --- | --- | --- |
-| `pretrain_v2` | flat int16 shards (`*.npy`) + `manifest.json` | 56 train shards, **2,811,343,623** tokens; 6 val shards (5,470,698 tokens); 5.25 GiB | `scripts/prepare_pretrain_v2.py` (+ shard merge) | pretraining corpus: chinese_fineweb_edu_v2 (20 shards, 1,013.8 M), fineweb_edu (10, 504.8 M), skypile (10, 504.1 M), cosmopedia (8, 403.4 M), wikipedia_zh (4, 203.0 M), open_web_math (3, 151.9 M), poetry_zh (1, 30.4 M); 62.3 % Chinese / 37.7 % English |
-| `chat_pack_v13` | packed `train.ids.npy [269561, 2049] int16` + `train.wcode.npy uint8`; val 833 rows | **552,330,489** tokens (reply 358.9 M / prompt 144.5 M / plain 32.8 M) | `scripts/build_chat_mix_v13.py` from `chat_pack_v9` | chat/SFT corpus: v9 stream re-sliced to 2048 + R1/wiki/ruozhiba re-encoded with full `<think>` CoT (reader cap 4000 chars); also the tokenizer source and the wcode definition |
-| `repair_main` | 46 hardlinks into `pretrain_v2` (`*.npy`) | **2,307,246,540** tokens, 54.0559 % zh | `scripts/repair/plan_build_data.py --mode mixes` | R1 heal+main training mix: all non-skypile train shards, natural ratio; **no bytes copied** |
-| `repair_anneal` | 30 hardlinks into `pretrain_v2` | **1,499,835,100** tokens, 83.1560 % zh | same builder, `--mode mixes` | R2 anneal mix: 25 zh shards + fineweb 0–1 + cosmopedia 0–1 + math 0 (Chinese-heavy) |
-| `val_pack` | `val.ids.npy [2175, 2049] int16` + `val.wcode.npy uint8` (all ones) | **4,454,400** evaluated tokens | `plan_build_data.py --mode valpack` | fixed criterion validation: per criterion file (CFE, cosmo, fineweb, math, wiki), sorted-file order, skypile excluded; **the 2k criterion numbers are defined on this** |
-| `longctx` | `tokens/` (three flat token streams), `longdocs_l1/` (packed rows + `row_doc.npy` + `doc_index.json`), `val_docs/` | `longdocs_l1`: 13,053 rows @ width 16,385, **166,416,471** real tokens (213,873,405 slots); `tokens/`: wikisource_zh 448.0 M + wikisource_en 261.1 M + gutenberg 1.7 M tokens; `val_docs/`: 540 holdout docs | `scripts/longctx/build_longctx_data.py docs --seq-len 16384` | 16k long-context training data: within-document rows (100 % single-document in L1), 2 % doc-hash holdout split dev/eval; sources Wikimedia (zh/en Wikisource) + Gutenberg only |
-| `needle` | `train_16k` (2,000 rows), `train_8k` (800 rows), `val_16k` (200 rows), each `ids/wcode` at seq_len+1 | 16k rows are 16,385 wide | `scripts/longctx/build_needle_data.py` | retrieval pilot: one needle per sequence at depth 0.1/0.5/0.9 with the exact evaluator template; query+5-digit answer at the end; wcode context 2 / needle 1 / query 2 / answer 1 (train-split docs; val uses dev-slice holdout docs) |
-| `wikitext103_v16k` | flat int64 | 124,324,096 train + 259,961 val tokens | legacy builder | **incompatible** 16k-vocab English baseline; not usable with the 20k model (kept as a legacy benchmark pack) |
-| `wikitext2` | flat int64 | 2,742,124 train + 289,200 val tokens | legacy builder | **incompatible** English baseline; early smoke-test pack |
-| `nonhf` | raw corpus tree (2,318 files) | Gutenberg texts, wiki dumps, etc. | downloads | ROOT source material for the long-context packs; not tokenised |
+| `pretrain_v2` | Flat `int16` shards (`*.npy`) | 56 train shards (**2.811B** tok) + 6 val shards (`5.47M` tok) | `scripts/prepare_pretrain_v2.py` | 62.3% ZH / 37.7% EN pretraining pool (CFE v2, FineWeb-Edu, SkyPile, Cosmopedia, Wiki-ZH, OpenWebMath, Poetry-ZH) |
+| `chat_pack_v13` | Packed `[269561, 2049]` `int16` + `wcode` `uint8`; val 833 rows | **552.33M** tokens | `scripts/build_chat_mix_v13.py` | Legacy v21 chat SFT corpus (prompt down-weighted at `0.1`, not zero-masked) |
+| `repair_main` / `repair_anneal` | Hardlinks into `pretrain_v2` | `2.307B` (54.1% ZH) / `1.500B` (83.2% ZH) | `scripts/repair/plan_build_data.py --mode mixes` | R1 heal+main and R2 anneal mixes (zero extra bytes via hardlinks) |
+| `val_pack` | Packed `[2175, 2049]` `int16` | **4,454,400** tokens | `scripts/repair/plan_build_data.py --mode valpack` | Fixed 5-file held-out criterion (CFE, cosmo, fineweb, math, wiki; SkyPile excluded) |
+| `longctx` | Flat streams + 16k packed `longdocs_l1` + `val_docs` (540 holdout docs) | `166.42M` real tokens in L1 (`13,053` rows @ `16,385`) | `scripts/longctx/build_longctx_data.py` | 16k within-document packs (Wikisource ZH/EN + Gutenberg), 2% doc-hash holdout |
+| `needle` | Packed 8k/16k `ids` + `wcode` | `2,000` train @ 16k, `800` @ 8k, `200` val @ 16k | `scripts/longctx/build_needle_data.py` | Legacy retrieval pilot packs |
 
-Plus `data_cache/index.json` (inventory), `dataset_survey.json` (dataset survey metadata), `INDEX.md`.
-
-Note on `longctx`: the run also used `mixA1` (A1 long docs) / `mixA2` (mixed replay) / `chat16k` (A3 chat
-tail) / `val_16k_flat` (100-row in-run monitor). These are **generated** by
-`python scripts/longctx/build_longctx_data.py mixes --seq-len 16384`; they were instance-side during the
-run and only the durable packs above were pulled back.
-
-## 2. Data rules that make the numbers valid
-
-1. **Criterion definition is fixed to `val_pack`**: 5 files, 4,454,400 tokens, skypile excluded. The
-   evaluator defaults to exactly this; `--all-files` is a diagnostic only (all-6 gives ≈3.5773 for the
-   v21.0 baseline, not the criterion).
-2. **Holdout is by document hash** for long-context packs (`sha1(text)[:8] % 100 < 2`; then dev/eval
-   40/60), so by-position/needle gates are measured on documents the run never saw.
-3. **EOS hygiene:** the flat mixes are audited to an EOS id-2 rate of 0.03–0.15 %. The measured rates
-   were 0.11211 % (`repair_main`) and 0.11851 % (`repair_anneal`) on the 1,000-row sample, and the exact
-   whole-mix rates 0.10389 % / 0.10383 %; `--mode audit` must print `ALL PASS` before a paid run.
-4. **Hardlink mixes, not copies:** `repair_main`/`repair_anneal` share inodes with `pretrain_v2`
-   (`fsutil hardlink list` verified: one inode, 0 bytes duplicated). Never upload the mixes; rebuild
-   them on the training instance.
-5. **Tokenizer identity:** all packs are 20k BPE. Packs with a different vocabulary
-   (`wikitext103_v16k`, `wikitext2`) are marked incompatible and are excluded from training by
-   construction.
-
-## 3. Legacy packs (archived)
-
-The old chat lineage (`chat_pack_v3..v10`, `chat_corpus`, `chat_recovery_mix`, `chat_sft_mix`,
-`extra_sft`, `extra_sft2`, `a_grade`, `literature`, `roleplay`, `pretrain_merged`, `_resume_probe`) was
-moved to `archive/20261028_reorg/data_legacy/` during the 2026-10-28 reorganisation. They are history:
-each was either an ancestor of a kept pack, superseded, or a raw corpus source. The 2026-10-17 inventory
-is preserved at
-[`docs/archive/notes-2026-10/21b_数据集盘点_20261017.md`](../docs/archive/notes-2026-10/21b_数据集盘点_20261017.md).
-
-## 4. Rebuilding packs that are not kept
-
-Some packs from the old machines were intentionally not pulled (size or user choice): `hf_pack_code2`,
-`hf_pack_sft`, `hf_pack_ctx16k` and their chain dependencies. Exact rebuild steps — source URLs,
-download manifests, builder commands, expected `meta.json` values and MD5s — are preserved in
-[`../archive/20261028_recover/RECIPES.md`](../archive/20261028_recover/RECIPES.md). The recovered
-per-dataset `meta.json` files are in `archive/20261028_recover/extracted/`.
-
-## 5. Disk discipline
-
-- Big files only on E:. The canonical packs occupy **≈10 GB** on disk (10.33 GB measured; `repair_main`
-  / `repair_anneal` are hardlinks and add no bytes).
-- Never edit a pack in place: rebuild into a new directory and update
-  `scripts/repair/plan_build_data.py` / the task plan, then archive the old pack.
-- Before moving/deleting a pack, check `data_cache/index.json` for its retention class and live
-  consumers. `ROOT` corpora (`a_grade`, `chat_corpus`, `nonhf`) are not derivable from the token packs.
+Legacy hygiene notes: `plan_build_data.py --mode audit` verifies EOS id-2 rate (`0.03–0.15%`, measured `0.104%`) and exact `val_pack` dimensions; incompatible legacy packs (`wikitext103_v16k`, `wikitext2`) are excluded by vocabulary checks.

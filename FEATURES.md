@@ -1,33 +1,31 @@
-# FEATURES — feature → directory/version matrix
+# FEATURES — capability → directory & version matrix
 
-What this project can do, which directory owns each capability, and where the evidence lives. This is a
-capability map, not a run log; for numbers see [`docs/RESULTS.md`](docs/RESULTS.md), for versions
-[`VERSIONS.md`](VERSIONS.md), for authority [`CANONICAL.md`](CANONICAL.md).
+What this repository implements, which canonical directory owns each capability, and where the measured evidence lives.
+For numbers see [`docs/RESULTS.md`](docs/RESULTS.md); for versions [`VERSIONS.md`](VERSIONS.md); for authoritative paths [`CANONICAL.md`](CANONICAL.md).
 
-## Matrix
+## 1. Current mainline — SWA-RetNet-v2 (513M) & Tide (SFT v3)
 
 | Feature | Canonical directory / version | State | Evidence / entry point |
 | --- | --- | --- | --- |
-| **Pretraining + flat data pipeline** — int16 flat shards, any-length token streams, document/EOS handling | `retnet/` runtime v2 (`flatdata.py`, `data.py`); `scripts/` tools v2 (`build_flat_corpus.py`, `prepare_pretrain_v2.py`); `retnet_hf/` hf v2 (`_FlatStage`) | live | `data_cache/pretrain_v2` (2.81 B train tokens, 6 sources); `docs/DATA.md` |
-| **Chat SFT** — fresh half sample-aligned, base half re-sliced continuation windows, prompt down-weighted 0.1 (not masked), one shared chat encoder | `retnet/` (`chat.py`, `packing.py`); `scripts/build_chat_mix_v13.py`; `retnet_hf/` (`PackedChatDataset`) | live | `data_cache/chat_pack_v13` (552,330,489 tokens); `tasks/plan_repair_r2.json` stage `chat_sft`; `tests/test_eos_present.py` |
-| **Training launcher + hot-loadable plan runner** — stage budgets, live LR/max-steps edits, control flags (stop/save/continue), auto-restart | `run_task.py` v2 + `tasks/` v2; `retnet_hf/` (`plan.py`, `control.py`) | live | `tasks/repair_v21_r1.json`, `tasks/longctx_run.json`; `docs/TRAINING.md` |
-| **Repair pipeline (v21.1)** — function-preserving weight revival, liveness/slab audit, freeze fallback, fused-CE interlock, no_decay_1d, criterion/by-position/context evaluators | `scripts/repair/` tools v2 (`plan_surgery.py`, `plan_verify.py`, `plan_freeze.py`, `plan_eval.py`, `plan_analysis.py`); `retnet_hf/train.py` hooks | done (v21.1 delivered) | `docs/archive/plans-2026-10/repair_v21/{RESULT,PLAN,P0_EVIDENCE,CODE_BASE}.md`; `docs/RESULTS.md` §1 |
-| **Long-context pipeline (v21.2)** — within-document 16k packs, γ calibration, by-position/needle evaluator, γ-revert control | `scripts/longctx/` tools v2 (`build_longctx_data.py`, `calibrate_gamma.py`, `longctx_eval.py`, `chat_val.py`) | done (T2 partial: LM yes, retrieval no) | `docs/archive/plans-2026-10/long_context/{PLAN_v2,RESULT,SUMMARY}.md`; `docs/RESULTS.md` §2 |
-| **Retrieval pilot** — needle-augmented 8k/16k training packs + null-arm evaluator | `scripts/longctx/` (`build_needle_data.py`, `longctx_eval.py --needle`); `tasks/needle_run.json` | negative result (not a release) | `docs/archive/plans-2026-10/FINAL_REPORT.md` addendum; `docs/RESULTS.md` §3 |
-| **Play service** — FastAPI + SSE, single-worker FIFO, O(1) recurrent decode, browser UI, Markdown + KaTeX LaTeX replies, cancellable generation, mobile layout, public tunnel, **default concise system prompt**; **accounts (register/login, cookie sessions), saved conversation history, same-model generated titles, data-format/plain-text export and data-format restore; anonymous = temporary chats only** | `serve/` serve v3 (`retnet_play_server.py`, `index.html`, `play_store.py`, `play_titles.py`, `start_play.ps1`); prompt encoder `play_v2.py` v2 | live: local `127.0.0.1:8077/play/`, public `https://retnet.ayaka157.icu/play/` | `docs/DEPLOY.md` §5–6; `tests/test_play_accounts.py`, `tests/test_play_titles.py`; live `/play/api/health` reports `checkpoints/posttrain/chat_main_v211_replay`, `accounts:true` |
-| **Benchmark harness** — frozen 1,020-item bank, difficulty tiers, 44-predicate DSL, bit-exact decoder, paired significance + discrimination diagnostics | `bench/` bench v1; `scripts/bench_v3.py`, `compile_bench.py`, `bench_report.py` | live but **legacy scoring basis** (last full run on the v15b-era model) | `bench/CONTRACT.md`; `docs/EVAL.md` §6; archived reports under `docs/archive/` |
-| **Verification suite** — equivalence, plan pipeline, liveness/slab, long-context data, prompt encoding, config guards; plus free post-run checks (chat behaviour, export γ) | `tests/` v2; `scripts/chat_behaviour_suite.py`, `scripts/check_export_gamma.py` | live (`python -m pytest tests -q`, 84 passed 2026-10-29) | `docs/EVAL.md` §7; `RUNBOOK.md` §4b |
-| **Evaluation tooling** — 5-file criterion, by-position, context ablation/marginal, chat-val, needle, longctx gate suite | `scripts/repair/plan_eval.py`, `scripts/longctx/{longctx_eval,chat_val,needle_probe}.py` | live | `docs/EVAL.md`; `docs/RESULTS.md` |
-| **Documentation + figures** — current docs set, one figures dir, publication sources | root `*.md`, `docs/`, `figures/`, `docs/latex/`, `docs/paper/` | live (docs v2) | `docs/INDEX.md`; `figures/README.md` |
+| **Hybrid linear-recurrent model (SWA-RetNet-v2)** — 513,081,852 params, 19 Multi-Scale Gated Delta-Retention + 5 Local SWA GQA (`W=512`), depthwise conv `k=4`, SwiGLU, 32k tied bilingual BPE, strict O(1) decode state (14.79 MiB constant cache) | `retnet_hf/` (`modeling_retnet_v2.py`, `delta_kernel.py`) | live | [`docs/RETNET_V2_DESIGN.md`](docs/RETNET_V2_DESIGN.md); `tests/test_retnet_v2.py` |
+| **From-scratch 2k→4k WSD pretraining** — 32k bilingual tokenizer & sharded data builder (`7.58B` clean EN/ZH/Math pool), DDP BF16 + FP32 master AdamW, deterministic dataloader seeding, FLA/FlexAttention/Liger acceleration | `scripts/retnet_v2/` (`build_pretrain_data.py`, `train_v2.py`) | live | `Ayaka157/SWA-RetNet-v2-0.5B-Base` (`5.45B` tok, 4k val CE `2.6035`); [`docs/TRAINING.md`](docs/TRAINING.md) |
+| **Tide SFT v3 & 5-mode `<|think|>`** — `132,919` clean bilingual conversations (`97.10M` sup. tok), strict `code=2` filler masking (`30.80M` masked), `16,370` balanced CoT rows on reserved tokens `8/9`, 5,000 short-turn predicate-switch rows, multi-objective DDP trainer | `scripts/retnet_v2/` (`build_sft_v3.py`, `train_sft_v3.py`) | live | `Ayaka157/SWA-RetNet-v2-0.5B-Tide` (val `dialogue 1.7677`, `lm 2.6420`, 6/6 anti-echo); [`docs/TIDE_SFT_V3.md`](docs/TIDE_SFT_V3.md); `tests/test_sft_v3_tide.py` |
+| **Dual-model local/tunnel play service** — FastAPI + SSE, single-worker FIFO, live hot-switch between `v2` Tide (4k, 5-mode thinking guardrails, `max_new_tokens ≤ 2048`, 64-turn token-budget history) and legacy `v21.3-chat` (2k), Markdown + KaTeX UI, cancellable streaming, SQLite accounts, auto-titles, JSON/TXT export & import | `serve/` serve v4 (`v2_runtime.py`, `retnet_play_server.py`, `index.html`, `play_store.py`, `play_titles.py`, `start_play.ps1`, `_play_supervisor.ps1`) | live (`127.0.0.1:8077/play/`) | [`docs/DEPLOY.md`](docs/DEPLOY.md); `tests/test_serve_dual_model.py`, `tests/test_play_accounts.py`, `tests/test_play_titles.py` |
+| **SWA-RetNet-v2 evaluation tooling** — 4-layer architecture ablation, 4k beyond-SWA two-arm `Δ_marginal` context probe, 14-item multi-turn update/chat comparison, and O(1) memory/throughput scaling benchmark | `scripts/retnet_v2/` (`ablation_gate0.py`, `eval_context_v2.py`, `eval_full_comparison.py`) | live | [`docs/EVAL.md`](docs/EVAL.md); [`docs/RESULTS.md`](docs/RESULTS.md) §0 |
+| **Verification suite (`pytest`)** — equivalence, Delta-Retention kernel, SFT v3 dataset & masking invariants, dual-model serve + thinking guardrails, accounts/titles, and legacy v21 stack guards | `tests/` v3 | live (`462 passed, 2 skipped`) | [`tests/README.md`](tests/README.md); [`docs/EVAL.md`](docs/EVAL.md) §2 |
+| **Bilingual technical reports & documentation** — XeLaTeX-built EN-US & ZH-CN PDFs with vector figures from measured logs, plus unified repository docs | root `*.md`, `docs/`, `docs/papers/`, `docs/latex/`, `figures/` | live (docs v4) | [`docs/INDEX.md`](docs/INDEX.md); [`docs/papers/README.md`](docs/papers/README.md) |
 
-## Scope — what this project does not do (as of 2026-10-28)
+## 2. Legacy baseline — v21 scalar RetNet (504M, retained for comparison)
 
-- No general-assistant capability: the 0.5B model holds a conversation but factual recall, arithmetic,
-  code generation and structured output are weak or absent (bench v3 categories are near zero).
-- No functional 16k retrieval: the long-context export improves long-range LM loss but needle accuracy
-  stays at chance; 32k was never trained.
-- No multi-user product: the play service serves one generation at a time by design (single worker).
-  Accounts exist for saved history and titles, but there is no per-user compute isolation, billing or
-  admin UI; anonymous visitors are temporary-chat only.
-- No full post-training stack (RLHF/DPO), no 20×-Chinchilla pretraining, no MoE/larger models. See
-  [`ROADMAP.md`](ROADMAP.md) for the explicit non-goals.
+| Feature | Canonical directory / version | State | Evidence / entry point |
+| --- | --- | --- | --- |
+| **Scalar RetNet core & HF stack (v21)** — 504,179,896 params, 20 layers, 20k BPE, parallel/chunkwise/recurrent forms, hot-loadable stage plan, `SlabAudit`, `GammaGuard`, fused-CE interlock | `retnet/` runtime v2; `retnet_hf/` (`modeling_retnet.py`, `train.py`, `plan.py`, `control.py`); `run_task.py` + `tasks/` | legacy (maintained for comparison) | `Ayaka157/RetNet-0.5B-v21.1`, `v21.3-chat`, `v21.2`; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §4 |
+| **Repair & 16k long-context analysis pipelines** — function-preserving weight revival, 5-file criterion evaluator, 16k within-doc packs, γ calibration, null-arm needle probes, chat behaviour regression | `scripts/repair/`, `scripts/longctx/`, `scripts/chat_behaviour_suite.py`, `scripts/check_export_gamma.py` | legacy (documented findings) | [`docs/RESULTS.md`](docs/RESULTS.md) §1–5; [`docs/ANALYSIS.md`](docs/ANALYSIS.md) |
+| **Frozen benchmark harness (`bench/`)** — 1,020-item bank, 44-predicate grading DSL, bit-exact decoder, paired McNemar diagnostics | `bench/` bench v1; `scripts/bench_v3.py`, `compile_bench.py`, `bench_report.py` | live (legacy scoring basis) | [`bench/CONTRACT.md`](bench/CONTRACT.md); [`docs/EVAL.md`](docs/EVAL.md) §3 |
+
+## 3. Honest scope boundaries
+
+- **0.5B scale limits:** Pretrained on `5.45B` unique bilingual tokens; complex multi-step arithmetic, deep technical derivations, and broad niche factual recall remain error-prone without external tools.
+- **Exact-digit retrieval beyond `W=512`:** Synthetic exact-digit needle extraction beyond the local SWA window remains low on raw completion templates, whereas semantic multi-turn fact updates and role corrections work across `1k–2.5k` tokens (`Δ_marginal = +0.0565 nat` at 4k on EN).
+- **Single-worker local demo service:** `serve/` intentionally processes one generation at a time on a single 8 GB GPU; accounts persist conversation history and titles, without multi-tenant compute isolation or admin controls.
+- **Future stages not yet run:** Preference optimization (DPO/SimPO), 8k/16k extension from `SWA-RetNet-v2-0.5B-Base`, and larger-scale continual pretraining are listed as possible next steps in [`ROADMAP.md`](ROADMAP.md).

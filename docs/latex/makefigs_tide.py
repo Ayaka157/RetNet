@@ -1,10 +1,10 @@
 """Generate vector PDF figures for the SWA-RetNet-v2 & Tide (SFT v3) technical reports.
 
-Reads actual logged metrics from D:\\RetNet-backups\\retnet_v2\\ and logs\\retnet_v2\\
-and writes four publication-grade vector PDFs under docs/latex/figures/tide_v3/.
+Reads logged metrics from $RETNET_V2_LOG_DIR (default: logs/retnet_v2_archive/) and
+logs/retnet_v2/ and writes four publication-grade vector PDFs under docs/latex/figures/tide_v3/.
 
 Run:
-    C:\\Tools\\Miniconda3\\envs\\AI\\python.exe docs/latex/makefigs_tide.py
+    python docs/latex/makefigs_tide.py
 """
 from __future__ import annotations
 

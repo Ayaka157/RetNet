@@ -24,7 +24,10 @@ import torch.nn.functional as F
 from transformers import PreTrainedModel, PretrainedConfig
 from transformers.modeling_outputs import CausalLMOutputWithPast
 
-from .delta_kernel import gated_delta_chunkwise, gated_delta_recurrent, l2_norm
+try:
+    from .delta_kernel import gated_delta_chunkwise, gated_delta_recurrent, l2_norm
+except ImportError:
+    from delta_kernel import gated_delta_chunkwise, gated_delta_recurrent, l2_norm
 
 # Optional high-speed Triton / Liger backends (auto-detected on Linux CUDA)
 try:

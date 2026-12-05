@@ -1,8 +1,8 @@
-"""RetNet 0.5B 的本地聊天服务：FastAPI + SSE 流式输出。
+"""RetNet-0.5B & SWA-RetNet-v2 (Tide) 本地双模型聊天服务：FastAPI + SSE 流式输出。
 
-    # 启动（用 AI 环境，见 serve/DEPLOY.md）
-    C:\\Tools\\Miniconda3\\envs\\AI\\python.exe serve\\retnet_play_server.py \\
-        --model_dir checkpoints/posttrain/chat_main_v211_replay --port 8077 --dtype bf16 --root_path /play
+    # 启动（见 serve/DEPLOY.md 与 docs/DEPLOY.md）
+    python serve/retnet_play_server.py \
+        --v2_model_dir <path-to-tide> --v2_tokenizer <path-to-tokenizer_32k.json> --port 8077 --dtype bf16 --root_path /play
 
 访问：``http://127.0.0.1:8077/play/``（公网经 cloudflared 隧道映射到 ``your-demo-host.example/play/``）
 

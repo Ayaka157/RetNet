@@ -1,17 +1,14 @@
-# retnet/ — core runtime (runtime v2, live)
+# retnet/ — legacy v21 core runtime (runtime v2)
 
-The handwritten RetNet core shared by serving and tooling: tokenizer, chat encoding, packing, datasets
-and the model math. This is a **source** package (tracked in git); the only generated content is
-`__pycache__/`, which is regenerable.
+Handwritten scalar RetNet core retained for legacy `v21` compatibility and side-by-side comparison serving (`v21.3-chat` slot in `serve/` via `play_v2.py`).
+For the current **SWA-RetNet-v2 (513M)** mainline model, see [`../retnet_hf/modeling_retnet_v2.py`](../retnet_hf/modeling_retnet_v2.py).
 
 | File | Role |
 | --- | --- |
-| `model.py` | retention / multi-scale decay γ / `GrowthLayerNorm` / `RetNetLM`, three forward forms, `generate` |
-| `tokenizer.py` | ByteLevel BPE wrapper (vocab 20,000) |
-| `chat.py` | the single dialogue encoder used by both training and inference (persona + turn format) |
-| `packing.py` | text cleaning, SFT parsing, packing helpers |
-| `data.py`, `flatdata.py` | dataset helpers and the int16 flat-shard mmap dataset |
+| `model.py` | Handwritten scalar RetNet: multi-scale decay γ, `GrowthLayerNorm`, `RetNetLM`, parallel/chunkwise/recurrent forms, `generate` |
+| `tokenizer.py` | ByteLevel BPE wrapper (legacy 20,000-token vocab) |
+| `chat.py` | Single v21 dialogue encoder shared by training and legacy serving |
+| `packing.py` | Text cleaning, SFT parsing, and packing helpers |
+| `data.py`, `flatdata.py` | Dataset helpers and `int16` flat-shard mmap dataset |
 
-Canonical status: **live**, part 1 of 10. Version: runtime v2 ([`../VERSIONS.md`](../VERSIONS.md)).
-Architecture details: [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md). No duplicate copy exists —
-the old `legacy/` snapshot is archived under `../archive/20261028_reorg/legacy_dir/`.
+Versions: [`../VERSIONS.md`](../VERSIONS.md) · Architecture: [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) §4.

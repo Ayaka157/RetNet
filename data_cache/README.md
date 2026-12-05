@@ -1,19 +1,8 @@
-# data_cache/ — canonical data packs (live artefacts, gitignored)
+# data_cache/ — local data artefacts (gitignored)
 
-On-disk token packs; not in git. Canonical set (one version per pack): `chat_pack_v13`, `pretrain_v2`,
-`repair_main`, `repair_anneal`, `longctx`, `needle`, `val_pack`, `wikitext103_v16k`, `wikitext2`,
-`nonhf`, plus the inventory files `index.json`, `dataset_survey.json`, `INDEX.md`. Shapes, token counts
-and purposes are documented in [`../docs/DATA.md`](../docs/DATA.md); `index.json` records per-dataset
-dtype/shape/provenance/live-consumers/retention-class.
+Tokenized datasets and validation packs live on disk only (gitignored).
 
-- `chat_pack_v13` is the tokenizer source (`bpe_tokenizer.json`, 20k BPE) used by every pack and by serving.
-- `repair_main` / `repair_anneal` are **hardlink farms** of `pretrain_v2` — never upload/copy them;
-  rebuild on the training instance (`scripts/repair/plan_build_data.py --mode mixes`).
-- `val_pack` fixes the 5-file criterion (4,454,400 tokens) — do not replace it without a plan round.
-- `longctx/` keeps the durable long-document token streams, L1 rows and holdout docs; the A1/A2/A3 mixes
-  and `val_16k_flat` are rebuilt with `scripts/longctx/build_longctx_data.py mixes`.
-- Legacy packs (`a_grade`, `chat_corpus`, `chat_pack_v3..v10`, `pretrain_merged`, `roleplay`, …) are in
-  `../archive/20261028_reorg/data_legacy/`. Rebuild recipes for packs that were not pulled:
-  `../archive/20261028_recover/RECIPES.md`.
+- **Current mainline (SWA-RetNet-v2 / Tide, 32k bilingual BPE):** built with `scripts/retnet_v2/build_pretrain_data.py` (`7.58B` `uint16` `.bin` pretrain shards + `10M` disjoint `val/*.bin`) and `scripts/retnet_v2/build_sft_v3.py` (`132,919` train / `2,612` entity-disjoint val 4k packed `.npy` rows with strict `code=2` filler masking).
+- **Legacy v21 baseline (20k BPE):** `pretrain_v2`, `chat_pack_v13` (tokenizer source `bpe_tokenizer.json`), hardlink mixes `repair_main` / `repair_anneal`, `val_pack` (4,454,400-token 5-file criterion), `longctx`, and `needle`.
 
-Rebuild/data rules: [`../docs/TRAINING.md`](../docs/TRAINING.md), [`../RUNBOOK.md`](../RUNBOOK.md) §2.
+Full schemas, token counts, and hygiene rules: [`../docs/DATA.md`](../docs/DATA.md) and [`../docs/REPRODUCTION.md`](../docs/REPRODUCTION.md).

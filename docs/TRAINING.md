@@ -1,127 +1,74 @@
-# TRAINING — stages, plans, gates and the "correct training" checklist
+# TRAINING — mainline & legacy training protocols and checklists
 
-How training is composed and what must be true before, during and after a run. Command reference:
-[`../RUNBOOK.md`](../RUNBOOK.md) §3. Criteria definitions: [`EVAL.md`](EVAL.md). Reproduced numbers:
-[`RESULTS.md`](RESULTS.md). Data: [`DATA.md`](DATA.md).
+How training is configured and verified for the current **SWA-RetNet-v2 / Tide (SFT v3)** mainline and the legacy **v21** line.
+Commands: [`../RUNBOOK.md`](../RUNBOOK.md) · Data formats: [`DATA.md`](DATA.md) · Evaluation: [`EVAL.md`](EVAL.md) · Measured results: [`RESULTS.md`](RESULTS.md).
 
-## 1. How a run is composed
+---
 
-```
-tasks/<run>.json          run config: model_dir, output_dir, plan, nproc, batch, precision, compile,
-                          optim, save_total_limit, seed, resume, auto_restart_max
-tasks/plan_<run>.json     stage plan: seq_len, stages[] {name, data_dir, mode: flat|packed, steps,
-                          min_shards}, lr {peak, min, warmup}, save_steps, eval_steps, val_dir
-run_task.py               launcher: validates, builds the per-GPU command, runs DDP, auto-restarts,
-                          offers --status/--dry/--monitor
-retnet_hf/train.py        one process per GPU; builds the model/data/callbacks from the plan
-retnet_hf/plan.py         reads/reloads the stage plan at stage boundaries (hot-reloadable budgets)
-```
+## 1. Current mainline — SWA-RetNet-v2 & Tide (SFT v3)
 
-Legacy released-line training configuration: **2 × RTX PRO 6000 96 GB, DDP (`nproc: 2`), bf16, chunkwise,
-chunk 128, AdamW-8bit, batch 16/GPU × seq 2048 = 65,536 tokens/step** (at 16k: batch 2/GPU × 16,384 =
-65,536 tokens/step). Measured throughput: 1.56–1.70 it/s (`≈110k tok/s`) at 2k; 1.55–1.67 it/s at 16k.
+All mainline training scripts live in `scripts/retnet_v2/` and run under PyTorch `torchrun` DDP (tested on 2× RTX PRO 6000 96 GB, BF16 autocast compute + **FP32 master AdamW weights/states** + FP32 retention gates/states, `dropout=0.0` in pretraining).
 
-For GLA training, `gla_core_dtype: fp32` is a default-off task option that keeps
-optimizer parameters in FP32; `precision: bf16` independently enables BF16
-compute autocast. The legacy default core storage is BF16. Do not assume the
-8-bit optimizer supplies FP32 master parameters. Verify that an update at the
-actual learning rate survives storage rounding, in addition to checking finite
-loss/gradients. The 2026-11-15 pilot ran this option successfully but failed its
-behavioural and retention gates; see the [pilot report](research/LONG-DIALOGUE-PILOT-2026-11-15.md).
+### 1.1 Pretraining (`scripts/retnet_v2/train_v2.py` — WSD 2k → 4k)
 
-## 2. Canonical stages
+| Stage | Steps | Context | Global batch | Tokens | LR schedule | Throughput | Held-out val CE mean |
+| --- | :---: | :---: | :---: | :---: | --- | :---: | :---: |
+| Stage 3A (`v2-wsd-2k`) | `0 → 18,000` | `2,048` | `262,144` tok (`16×4×2`) | `4.719B` | warmup 500 → flat `6e-4` (WSD stable) | `85.8k tok/s` (`15.41h`) | **2.7649** (2k) |
+| Stage 3B (`SWA-RetNet-v2-0.5B-Base`) | `18,000 → 20,800` | `4,096` | `262,144` tok (`8×4×2`) | `+0.734B` (`5.453B` total) | cosine decay `6e-4 → 6e-5` | `85.7k tok/s` (`2.40h`) | **2.6035** (4k) |
 
-| Run | Config / plan | Stage | Steps | Data | Tokens | LR |
-| --- | --- | --- | --- | --- | --- | --- |
-| Repair R1 | `tasks/repair_v21_r1.json` / `plan_repair_r1.json` | heal | 14,000 | `repair_main` (flat) | 0.917 B | 1e-4 peak, warmup 300 |
-| | | main | 40,000 | `repair_main` | 2.621 B | cosine to 3.5e-5 |
-| Repair R2 | `tasks/repair_v21_r2.json` / `plan_repair_r2.json` | anneal | 22,000 | `repair_anneal` (flat, 83.2 % zh) | 1.442 B | 3.5e-5 → 1e-5, warmup 100 |
-| | | chat_sft | 5,000 | `chat_pack_v13` (packed) | 0.328 B | cosine 3.5e-5 → 1e-5 |
-| Long-context | `tasks/longctx_run.json` / `plan_longctx.json` | A1_longdocs | 7,000 | `longctx/mixA1` (90 % single-doc) | 0.459 B | 2e-5 → 2e-6, warmup 100 |
-| | | A2_mixed | 4,500 | `longctx/mixA2` (60 % single-doc) | 0.295 B | |
-| | | A3_chat16k | 1,500 | `longctx/chat16k` | 0.098 B | |
-| Retrieval pilot | `tasks/needle_run.json` / `plan_needle.json` | needle16k | 1,500 | `needle/train_16k` | 0.098 B | 5e-6 → 1e-6, warmup 50 |
+Key design invariants:
+- **WSD (Warmup-Stable-Decay):** Saving `milestone_wsd_stable_2k` at peak LR `6e-4` with full FP32 AdamW + RNG state allows lossless continual pretraining without cosine-restart spikes.
+- **Deterministic window sampling:** `seed + step * 1009 + micro_idx * 37 + rank * 7919` (`seed = 20261127`), guaranteeing reproducible stream consumption across resumptions.
+- **Zero decay collapse:** FP32 input-dependent log-decay gates keep slowest head $\alpha_{\max} = 0.999948$ (half-life `13,330` tokens) through 4k annealing.
+- **No `RETNET_FUSED_CE`:** Uses `liger-kernel` fused linear CE on Linux CUDA (or standard PyTorch chunked CE fallback), avoiding the legacy v21 fused-CE backward bug.
 
-Totals: repair **81,000 steps ≈ 5.31 B tokens**; long-context **13,000 steps = 0.852 B tokens**;
-pilot 1,500 steps = 0.098 B tokens. The repair run also had a mandatory non-canonical P0.5 A/B
-(2 × 2,000 steps) and the long-context phase had a P0 staging/probe block — both executed, not optional.
+### 1.2 SFT v3 — Tide (汐) (`scripts/retnet_v2/train_sft_v3.py`)
 
-## 3. Gates (summary; full definitions in EVAL.md)
+Trained fresh from clean `SWA-RetNet-v2-0.5B-Base` (`step 20,800`):
 
-Repair round: G0.1–G0.10 preflight (hardware, data audit, identity, 5-step liveness, manifest preflight,
-baseline reproducibility, EOS/data audit, disk) → P0.5 A/B decision (GO if revived−control gap ≤ +0.02)
-→ **G1**@14k (≤3.08 continue) → **G2**@54k (≤2.95 continue) → **G3** C-end@76k (T1 ≤2.85) → **G4** chat
-(chat-val T1 ≤2.46, post-chat held-out ≤ C-end+0.10).
+- **Schedule:** `5,600` steps (`batch_size=8 × grad_accum=4 × 2 GPUs = 64 seq/step = 262,144 tok/step`), `warmup=200`, cosine `3e-5 → 2.5e-6`, steady `85.9k tok/s` (`4.58h`).
+- **Micro-step pool slot rotation (64 sequences/step):** `zh_chat 22`, `en_chat 12`, `tide 14`, `memory 8`, `lm 8`.
+- **Multi-objective loss weights (`wcode`):** `dialogue (1): 0.44`, `tide (5): 0.28`, `memory (4): 0.14`, `lm (3): 0.14`. All prompt, system, and memory-trajectory filler turns carry `wcode = 2` (strict `0.0` loss) so filler dialogue can never be memorized.
+- **Checkpointing:** `best` and `final` both landed at `step 5,600` (`weighted 1.6366`, `dialogue 1.7677`, `tide 1.7376`, `memory 0.0168`, `lm 2.6420`).
 
-Long-context: P0 staging/rate gate (16k rate ≥1.05 it/s, else 8k fallback) → GO/NO-GO line → in-run
-monitor (val_16k_flat, S2 stop rule) → **G4** final (2k criterion T2 ≤+0.10; 16k long-tail T2 ≤−0.20;
-needle T2 Δ≥+0.10 and abs ≥0.18; γ-revert control).
+---
 
-Hard stops (from the executed plans): throughput below floor, NaN/divergence, liveness < 99.99 %,
-disk < 15–25 GB free, spend ≥ cap, two-window monitor regression. When a gate fails, the documented
-fallback is export-best-and-report, not "keep training and hope".
+## 2. Pre-run & post-run engineering checklist
 
-## 4. What "correct training" means here — checklist
-
-Before a run:
-
-- [ ] `python -m pytest tests -q` green (without `RETNET_FAST_CHUNKWISE`); import smoke OK.
-- [ ] Data present with the expected shapes; `plan_build_data.py --mode audit` → `ALL PASS`; val dir
-      disjoint from train (tests cover this).
-- [ ] Model dir matches the intended version and loads (`from_pretrained`, 365 keys).
-- [ ] Plan/run JSON parse; stage step sums match the intended budget; `min_shards` correct.
-- [ ] Disk space ≥ plan branch (100 GB disk: `save_total_limit=4` on ≥70 GB free, else 3/2).
-- [ ] Paid-run authorisation recorded; spend cap and reserve agreed.
-
-During a run — the five mechanisms that must be live (all added/fixed in the repair round):
-
-1. **Liveness / slab audit.** `SlabAudit` samples gradients with backward hooks (DDP-safe, 1,920 slabs)
-   and log/exits on dead slabs after step ≥5. Step-1 read-side cascade (868 slabs) is expected once after
-   revival; from step 2 it must be 0. In-run `[gamma] live=100.000000 %` must hold.
-2. **Fused-CE interlock.** Training must **not** export `RETNET_FUSED_CE`; the code additionally requires
-   `RETNET_ALLOW_FUSED_CE=1`. The chunked weighted CE is the default and the only correct path in this
-   environment (torch 2.8.0+cu128 / bf16 / driver 580.82).
-3. **`no_decay_1d`.** 1-D parameters (per-head γ, gate vectors) are excluded from weight decay; the
-   long-context run sets `"no_decay_1d": true`. fp32 γ must be pinned/reloaded across bf16 loads.
-4. **Surgery-manifest preflight.** A revived checkpoint must be accompanied by its manifest; the
-   preflight validates declared-zero vs live parameter counts instead of trusting a checkpoint name.
-5. **Freeze fallback is available but not default.** `scripts/repair/plan_freeze.py` can hold the
-   L18/19 768:1024 gates at zero and mask new read-side columns; used only if the P0.5 gap says the
-   self-opening block is net-negative.
+Before starting a training run:
+- [ ] `python -m pytest tests -q` passes cleanly (run **without** `RETNET_FAST_CHUNKWISE` or `RETNET_FUSED_CE`).
+- [ ] Import smoke check passes (`python -c "import retnet, retnet_hf, serve, bench; print('ok')"`).
+- [ ] Data shards / packed `.npy` shapes, tokenizer SHA-256, and train/val disjointness verified (for SFT v3, confirm `<|think|>` / `<|/think|>` balance is 100% and `code=2` filler masking is active).
+- [ ] Base checkpoint loads via `from_pretrained` with finite validation loss at step 0.
+- [ ] Adequate local disk headroom for checkpoints and compile cache (`TORCHINDUCTOR_CACHE_DIR`).
 
 After a run:
+- [ ] Exported weights stripped of any `torch.compile` (`_orig_mod.`) prefixes and verified with SHA-256 checksums.
+- [ ] Offline evaluations run on saved exports (4k val CE, 4k two-arm `Δ_marginal`, 14-item comparison + O(1) scaling, short-turn anti-echo, 5-mode thinking checks).
+- [ ] Results recorded with both gains and caveats in [`RESULTS.md`](RESULTS.md).
 
-- [ ] Export stripped of `_orig_mod.` prefixes (365 keys, 0 prefixed), finite loss on real val tokens,
-      `from_pretrained` loads.
-- [ ] Final gate table measured offline on the saved checkpoints (not only in-run eval).
-- [ ] Honest report: per-file criterion, Δ_ablate/Δ_marginal, chat-val, γ statistics, spend; negative
-      results kept.
+---
 
-## 5. Incidents that shaped the checklist (2026-10-27)
+## 3. Legacy v21 training stack (`run_task.py` + `tasks/` + `retnet_hf/train.py`)
 
-1. **`SlabAudit` sampled gradients in an `on_step_end` callback** — transformers 4.5x zeroes gradients
-   before that callback, so it saw `grad is None` for all 365 params and false-alarmed "1,920 dead
-   slabs". Fixed with backward hooks that snapshot at `on_optimizer_step`.
-2. **`FreezeReadSide` had the same grad-timing bug** — rewritten as a gradient-mask hook and wired behind
-   `RETNET_FREEZE_READ_STEPS` (+`RETNET_FREEZE_L1819`).
-3. **Fused linear CE has a wrong backward in this environment** — a controlled 60-step probe raised val
-   3.595→3.871 with the fused path vs 3.595→3.568 with chunked CE. This was the root cause of every
-   early divergence. The interlock (both env vars required, default off) is the permanent fix.
-4. **Evaluator bugs in the long-context P0** (flat-window proxy, needle template drift) were fixed before
-   the final gates; the final table is measured with the corrected evaluator (`--eval-slice`, fp32 γ).
+Retained for reproducibility of `v21.1`, `v21.2`, and `v21.3-chat`:
 
-## 6. Environment / run-config reference
+- **Configuration:** 2× RTX PRO 6000 96 GB, DDP (`nproc=2`), BF16, chunkwise (`chunk=128`), `adamw_bnb_8bit`, `65,536 tok/step` (`16/GPU × 2048` or `2/GPU × 16384`).
+- **Executed legacy stages:**
+  - Repair R1 (`tasks/repair_v21_r1.json`): `heal 14k + main 40k` on `repair_main` (`3.54B` tok).
+  - Repair R2 (`tasks/repair_v21_r2.json`): `anneal 22k` on `repair_anneal` (`1.44B` tok) + `chat_sft 5k` on `chat_pack_v13` (`0.33B` tok).
+  - Long-context 16k (`tasks/longctx_run.json`): `A1 7k + A2 4.5k + A3 1.5k = 13k` steps (`0.852B` tok).
+  - Retrieval pilot (`tasks/needle_run.json`): `1.5k` steps @ 16k (negative result).
+  - Post-training `v21.3-chat`: `8k` concise/IF SFT + `2k` low-LR replay repair.
 
-| Setting | Value | Why |
+### Legacy v21 mandatory guards & environment rules
+
+| Setting / Mechanism | Requirement | Reason |
 | --- | --- | --- |
-| `RETNET_FAST_CHUNKWISE` | `1` for training, unset for tests | closed-form chunkwise scan; test path has a torch-2.8 cache issue |
-| `RETNET_FUSED_CE` / `RETNET_ALLOW_FUSED_CE` | never set for training | fused backward wrong in this env |
-| `TORCHINDUCTOR_CACHE_DIR` | e.g. `/tmp/inductor_cache` | compile/autotune cache; avoids recompiling on restart |
-| `precision` | `bf16` | fp16 is a documented dead route (NaN gradients) |
-| `optim` | `adamw_bnb_8bit` | fp32 optimizer state does not fit at this size |
-| `compile` | `max-autotune-no-cudagraphs` | the 16k runs and the repair runs used it |
-| `save_total_limit` | 3–4 | each checkpoint ≈2.7–3 GB; plan offline gates before the run |
-| `nproc` | 2 | DDP over PCIe (2 cards are `SYS` topology, ~1.93× single-card throughput) |
-| `auto_restart_max` | 0 on the canonical runs | restarts were managed; do not auto-restart a diverging run |
+| `RETNET_FAST_CHUNKWISE` | `1` for v21 training; **unset** for `pytest` | Closed-form chunkwise scan; test path hits PyTorch 2.8 cache issue if set |
+| `RETNET_FUSED_CE` / `RETNET_ALLOW_FUSED_CE` | **Never set** | Legacy fused CE has a wrong backward in PyTorch 2.8; interlocked off by default |
+| `no_decay_1d` | `true` | Excludes 1-D decay parameters ($\gamma$) from AdamW weight decay; $\gamma$ stays FP32 |
+| `SlabAudit` & `GammaGuard` | Active in `retnet_hf/train.py` | Backward-hook gradient liveness audit (1,920 slabs) and FP32 $\gamma$ pinning |
+| `retnet_hf/control.py` | Use control flags to stop/save | Clean step-boundary stop without triggering launcher auto-restart |
 
-See [`RESULTS.md`](RESULTS.md) for measured stage outcomes.
+Historical incidents that created these guards (2026-10): `on_step_end` gradient-zeroing timing in `transformers` (fixed via backward hooks), the fused-CE wrong backward (fixed via dual env-var interlock), and BF16 storage rounding at low LR in the 2026-11 GLA-S pilot (which motivated switching to FP32 master AdamW in SWA-RetNet-v2).

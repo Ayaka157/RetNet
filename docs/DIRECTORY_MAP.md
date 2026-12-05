@@ -1,156 +1,100 @@
-# DIRECTORY_MAP — one project, ten functional parts
+# DIRECTORY_MAP — canonical directory ownership
 
-The repository is a single project split into **ten functional parts** (plus the chat encoder). Each
-part has exactly one canonical directory and one version; anything not on this map is history under
-`archive/` or `docs/archive/`. Authority rules: [`../CANONICAL.md`](../CANONICAL.md); versions:
-[`../VERSIONS.md`](../VERSIONS.md); feature ownership: [`../FEATURES.md`](../FEATURES.md).
+Every functional part of this repository has one canonical path on `main`.
+Authority: [`../CANONICAL.md`](../CANONICAL.md) · versions: [`../VERSIONS.md`](../VERSIONS.md) · capabilities: [`../FEATURES.md`](../FEATURES.md).
 
 | # | Functional part | Canonical path | Version | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Core runtime | `retnet/` | runtime v2 | live |
-| 2 | HF training stack | `retnet_hf/` | hf v2 | live |
-| 3 | Training launcher + run configs | `run_task.py` + `tasks/` | v2 | live |
-| 4 | Data + evaluation tooling | `scripts/` (`repair/`, `longctx/`) | tools v2 | live |
-| 5 | Serving / deployment | `serve/` | serve v3 | live |
+| 1 | Core runtime (legacy v21 math/tokenizer) | `retnet/` | runtime v2 | live (legacy compatibility) |
+| 2 | HF modeling & training stack | `retnet_hf/` | hf v2 + v2-SWA | live (mainline + legacy) |
+| 3 | Training launcher + run configs (legacy v21) | `run_task.py` + `tasks/` | v2 | live (legacy) |
+| 4 | Data, training & evaluation tooling | `scripts/` (`retnet_v2/`, legacy subdirs) | tools v3 | live |
+| 5 | Dual-model serving / deployment | `serve/` | serve v4 | live (`127.0.0.1:8077/play/`) |
 | 6 | Benchmark harness | `bench/` | bench v1 | live (legacy scoring basis) |
-| 7 | Verification | `tests/` | v2 | live |
-| 8 | Documentation + figures | root `*.md` + `docs/` + `figures/` | docs v2 | live |
-| 9 | Artefacts | `checkpoints/`, `data_cache/`, `logs/` | live artefacts | on disk, gitignored |
-| 10 | History | `archive/` | immutable | evidence only |
-| — | Chat prompt encoder | `play_v2.py` (root) | v2 | live, used by `serve/` |
+| 7 | Verification suite | `tests/` | v3 | live (`462 passed, 2 skipped`) |
+| 8 | Documentation, reports & figures | root `*.md` + `docs/` + `figures/` | docs v4 | live |
+| 9 | Local runtime artefacts (gitignored) | `checkpoints/`, `data_cache/`, `logs/` | live artefacts | on disk only |
+| — | Legacy chat prompt encoder | `play_v2.py` (root) | v2 | live (used by `serve/` `v21` slot) |
 
-**Where training runs.** Parts 2–4 form the training path, executed on multi-GPU Linux nodes (2× RTX PRO 6000, DDP, BF16). The local workstation (RTX 3070 8 GB) is used for development, unit tests, local evaluation, and serving (`serve/`).
+---
 
 ## 1. Code parts
 
-### `retnet/` — runtime v2 (live)
-
-The format and model-math layer shared by serving and scripts. Owner: code-mainline.
+### `retnet_hf/` — hf v2 + v2-SWA (mainline + legacy)
 
 | File | Function |
 | --- | --- |
-| `model.py` | handwritten RetNet: retention, multi-scale decay γ, parallel/chunkwise/recurrent forms, `generate` |
-| `tokenizer.py` | ByteLevel BPE wrapper (vocab 20,000) |
-| `chat.py` | the single dialogue encoder shared by training and inference (persona block, turn format) |
-| `packing.py` | text cleaning / SFT parsing / packing helpers |
-| `data.py`, `flatdata.py` | dataset helpers and int16 flat-shard mmap dataset |
-| `__init__.py` | package exports |
+| `modeling_retnet_v2.py` | **Current mainline:** 513M `RetNetV2ForCausalLM` (19 Multi-Scale Gated Delta-Retention + 5 Local SWA `W=512`, FLA/FlexAttention/Liger + pure-PyTorch fallback) |
+| `delta_kernel.py` | Pure-PyTorch chunkwise WY and step-by-step recurrent Delta-Retention reference kernels + L2-norm |
+| `objective_loss.py` | Weighted multi-objective cross-entropy helpers |
+| `modeling_retnet.py` | Legacy v21 `RetNetHFConfig` / `RetNetForCausalLM` (504M scalar RetNet, `GrowthLayerNorm`, GLA routing, fused-CE interlock) |
+| `train.py`, `plan.py`, `control.py`, `data.py` | Legacy v21 Trainer stack: hot-loadable stage plans, control flags, `SlabAudit`, `GammaGuard`, packed/flat datasets |
+| `retention_fast.py`, `fused_ce.py` | Legacy v21 closed-form chunkwise kernel (`RETNET_FAST_CHUNKWISE`) and interlocked fused CE |
+| `gla_kernel.py`, `gla_train_patch.py` | Legacy experimental GLA-S gate kernel and patch |
 
-### `retnet_hf/` — hf v2 (live)
-
-HuggingFace-format training stack. Owner: code-mainline.
-
-| File | Function |
-| --- | --- |
-| `modeling_retnet.py` | HF-format model: `RetNetHFConfig`, `MultiScaleRetention`, `GrowthLayerNorm`, GLA gate routing, fused-CE interlock |
-| `train.py` | Trainer entry: preflight (surgery manifest), `SlabAudit` liveness, `GammaGuard`, freeze hooks, LR absolute groups |
-| `plan.py` | hot-loadable stage plan (data dirs, steps, LR, save cadence) |
-| `control.py` | external control flags: continue / stop-now / stop-after-checkpoint / save-now |
-| `data.py` | `PackedChatDataset` (packed int16 + wcode) and flat-stage readers |
-| `retention_fast.py` | closed-form chunkwise kernel (`RETNET_FAST_CHUNKWISE`) |
-| `fused_ce.py` | fused linear cross-entropy (interlocked off by default) |
-| `gla_kernel.py`, `gla_train_patch.py` | GLA-S gate kernel and training patch (optional architecture probe; not in the current releases) |
-
-### `scripts/` — tools v2 (live)
-
-Curated flat set plus exactly two sub-pipelines. Owner: code-mainline.
+### `scripts/` — tools v3
 
 | Entry | Function |
 | --- | --- |
-| `build_flat_corpus.py` | external parquet/jsonl → int16 flat token shards |
-| `build_chat_mix_v13.py` | rebuild `chat_pack_v13` from v9 token stream (R1 CoW re-encoded) |
-| `build_sft_mix.py`, `build_ctx_mix.py` | mixed SFT / 16k context-mix builders (legacy support) |
-| `prepare_pretrain_v2.py`, `merge_shards.py` | pretraining corpus builders/reducers |
-| `bench_v3.py`, `compile_bench.py`, `bench_report.py` | benchmark build/run/report drivers |
-| `chat_behaviour_suite.py` | free chat-behaviour regression: cap-hits, unclosed `<think>`, stop reasons, length, tok/s (local GPU) |
-| `check_export_gamma.py` | free CPU audit of a RetNet export's decay: fails a claimed 16k model with no retained γ path |
-| `eval_holdout.py`, `eval_chat_hf.py`, `capability_eval.py` | older evaluators (superseded by `scripts/repair/plan_eval.py` for the criterion) |
-| `export_figures.py`, `plot_training_status.py` | regenerate `figures/` from logs |
-| `scripts/retnet_v2/` | SWA-RetNet-v2 & Tide SFT v3 pipeline: ablation, data builders, DDP trainers, context & comparison evaluators |
-| `scripts/repair/` | legacy v21 repair pipeline: data build, surgery, verify/audit, freeze, criterion evaluator, GLA probes |
-| `scripts/longctx/` | legacy v21 long-context pipeline: within-doc pack builder, γ calibration, gate evaluator, chat-val, needle packs |
+| `scripts/retnet_v2/` | **Current mainline:** `ablation_gate0.py`, `build_pretrain_data.py`, `train_v2.py`, `build_sft_v3.py`, `train_sft_v3.py`, `eval_context_v2.py`, `eval_full_comparison.py`, plus `build_sft_v2.py` / `train_sft_v2.py` |
+| `scripts/repair/` | Legacy v21 repair pipeline: data mixes, weight-revival surgery, verification/slab audit, freeze fallback, 5-file criterion evaluator |
+| `scripts/longctx/` | Legacy v21 16k long-context pipeline: within-doc pack builder, γ calibration, gate evaluator, chat-val, needle packs |
+| `scripts/posttrain/`, `scripts/longctx8k/`, `scripts/longdialog/` | Legacy v21 post-training (`v21.3-chat`), 8k GLA-S, and long-dialogue pilot scripts |
+| `scripts/bench_v3.py`, `compile_bench.py`, `bench_report.py` | Benchmark build/run/report drivers (`bench/`) |
+| `scripts/chat_behaviour_suite.py`, `check_export_gamma.py` | Legacy post-run behaviour and γ-integrity audits |
+| `scripts/build_*.py`, `prepare_pretrain_v2.py`, `merge_shards.py` | Legacy v21 20k-BPE corpus & chat-pack builders |
+| `scripts/export_figures.py`, `plot_training_status.py` | Legacy figure generators (`figures/`) |
 
-The rest of the old `scripts/linux/` set (remote launch/watchdog/chain helpers) and the `_*.py` one-off
-probes are archived under `archive/20261028_reorg/scripts_legacy/` (linux helpers under
-`scripts_legacy/linux/`). `build_chat_mix_v10.py` is kept because `build_chat_mix_v13.py` imports it;
-`scripts/repair/gla_kernel.py` + `gla_train_patch.py` are the conversion-tool copies that stay live
-alongside the training-side `retnet_hf/` versions.
-
-### `serve/` — serve v3 (live)
+### `serve/` — serve v4
 
 | File | Function |
 | --- | --- |
-| `retnet_play_server.py` | FastAPI + SSE play server: single-worker FIFO, recurrent decoding, `--root_path /play`, `--context 2048`; account/conversation endpoints, chat persistence, title jobs, `--accounts_db` |
-| `play_store.py` | SQLite store (no torch/FastAPI): users (PBKDF2), hashed cookie sessions, conversations, messages with `reply_ids` + per-turn `meta`, import/restore |
-| `play_titles.py` | model-generated conversation titles from the same served weights (prompt, sanitize/fallback, `generate_title`) |
-| `index.html` | browser UI (streaming chat, Markdown + KaTeX LaTeX rendering with code blocks/copy, stats under the reply, mobile layout, default 384 new tokens, AES preset, **default concise system prompt** since 2026-10-29, cancellable generation, `#settings` opens the panel; accounts dialog, conversation sidebar, data-format/plain-text export, data-format import) |
-| `start_play.ps1` | one-command start/stop/status/clean for backend + cloudflared connector + supervisor; `-AccountsDb` moves the store |
-| `_play_supervisor.ps1` | watchdog: polls pids every 3 s and cleans up orphaned service processes |
-| `DEPLOY.md` | original deployment mechanics (host names redacted); current facts in [`../docs/DEPLOY.md`](../docs/DEPLOY.md) |
+| `v2_runtime.py` | **Current mainline runtime:** SWA-RetNet-v2 Tide 4k loader, O(1) recurrent decoding, 5-mode `<|think|>` guardrails, 64-turn token-budget history, anti-copy guard, title generator |
+| `retnet_play_server.py` | FastAPI + SSE dual-model server (`v2` Tide default + legacy `v21.3-chat`), single-worker FIFO queue, accounts & conversation API, `/play/api/health` |
+| `index.html` | Standalone browser UI: model switcher, 5-mode thinking selector, Markdown + KaTeX rendering, collapsible `<think>`, cancellation, accounts/sidebar, JSON/TXT export & import |
+| `play_store.py` | SQLite WAL store (no torch/FastAPI): PBKDF2 users, hashed cookie sessions, conversations, messages, import/restore |
+| `play_titles.py` | Same-model conversation title generation for the legacy `v21` slot |
+| `start_play.ps1`, `_play_supervisor.ps1` | Windows launcher (`-NoTunnel`, `-PublicHost`, `-Status`, `-Stop`, `-Clean`, `-Foreground`, optional gitignored `serve/local.env.ps1`) and process watchdog |
 
-### `bench/` — bench v1 (live, legacy scoring basis)
+### `retnet/` — runtime v2 (legacy v21 core)
 
-Frozen benchmark harness. Owner: code-mainline. `CONTRACT.md` (authoring contract), `checkers.py`
-(44-predicate DSL), `registry.py` (validation/weights), `runner.py`, `fastgen.py` (bit-exact decoder),
-`analysis.py` (McNemar + discrimination), `render.py`, `gen_basics.py`, `items/` (human items),
-`pools/` (content pools), `data/` (frozen `bench_v3.jsonl` + SHA256 manifest). Last full scoring run was
-on the v15b-era model; the current models have not been re-scored on it.
+Handwritten scalar RetNet core (`model.py`), 20k ByteLevel BPE wrapper (`tokenizer.py`), shared v21 dialogue encoder (`chat.py`), packing (`packing.py`), and flat-shard datasets (`data.py`, `flatdata.py`). Used by the legacy `v21` comparison slot in `serve/` (via `play_v2.py`) and legacy scripts.
 
-### `tasks/` — run configs v2 (live)
+### `bench/` — bench v1
 
-Flat directory, one JSON per run/plan: `repair_v21_r1/r2.json` (canonical runs), `plan_repair_r1/r2.json`
-(stage plans), `longctx_run.json` + `plan_longctx.json`, `longctx_run8k.json` (unused fallback),
-`needle_run.json` + `plan_needle.json`, `repair_p05_*.json`, `gla_*` (unfunded GLA-S ladder),
-`plan_longctx*`/`longctx_probe*` (probes). Obsolete 272M-era configs and `start_*.bat/.ps1` launch
-scripts are archived under `archive/20261028_reorg/scripts_legacy/tasks/` unless still referenced.
+Frozen 1,020-item benchmark harness (`CONTRACT.md`, `checkers.py`, `registry.py`, `runner.py`, `fastgen.py`, `analysis.py`, `render.py`, `gen_basics.py`, `items/`, `pools/`, `data/bench_v3.jsonl`).
 
-### `tests/` — v2 (live)
+### `tasks/` — run configs v2 (legacy v21)
 
-Flat pytest suite. Groups: model math/equivalence
-(`test_model`, `test_fast_chunkwise`, `test_parallel_chunkwise_equiv`), training stack
-(`test_plan_*`, `test_control`, `test_live_params`, `test_no_decay_1d`, `test_train_config_guards`),
-data (`test_build_scripts`, `test_eos_present`, `test_val_disjoint`, `test_longctx`), serving
-(`test_play_v2_prompt`), bench (`test_checkers`, `test_bench_equivalence`, `test_runner_lockstep`), and
-regressions (`test_regressions_extra`, `test_growth_trainable`, `test_head_group_norm`, `test_gamma_reinit`).
+Flat directory of JSON run and stage-plan configs consumed by `run_task.py` for legacy v21 repair, 16k, 8k, needle, and GLA-S runs. Current SWA-RetNet-v2 runs launch `scripts/retnet_v2/` directly.
 
-## 2. Documentation part
+### `tests/` — v3
 
-### `docs/` — docs v2 (live, flat)
+Flat pytest suite covering SWA-RetNet-v2 math/kernels (`test_retnet_v2.py`), Tide SFT v3 dataset & training invariants (`test_sft_v3_tide.py`), dual-model serving & thinking guardrails (`test_serve_dual_model.py`, `test_play_accounts.py`, `test_play_titles.py`), plus legacy v21 model/plan/data/bench regression tests.
+
+---
+
+## 2. Documentation, reports & figures
 
 | Path | Function |
 | --- | --- |
-| `docs/*.md` | the current docs set: this map, INDEX, ARCHITECTURE, VERSIONS, RESULTS, REPRODUCTION, DEPLOY, DATA, TRAINING, EVAL |
-| `docs/archive/` | historical docs: `plans-2026-10/` (2026-10 plan set), `notes-2026-10/` (numbered engineering notes), `report-src-2026-10/` (report sources), `restored-2026-10-24/` (26 restored notes + index), plus loose old dataset tables |
-| `docs/latex/` | LaTeX sources/builders for the bilingual technical reports (272M, 0.5B) — publication source, not historical |
-| `docs/paper/` | the RetNet reference paper (arXiv 2307.08621) |
+| Root `*.md` | `README.md`, `README.zh-CN.md`, `CANONICAL.md`, `VERSIONS.md`, `RUNBOOK.md`, `ROADMAP.md`, `FEATURES.md`, `AGENTS.md` |
+| `docs/*.md` | `INDEX.md`, `RESULTS.md`, `RETNET_V2_DESIGN.md`, `TIDE_SFT_V3.md`, `ARCHITECTURE.md`, `DEPLOY.md`, `TRAINING.md`, `DATA.md`, `EVAL.md`, `REPRODUCTION.md`, `ANALYSIS.md`, `ANALYSIS.zh-CN.md`, `DIRECTORY_MAP.md`, `VERSIONS.md` |
+| `docs/papers/` | Published bilingual technical report PDFs (current SWA-RetNet-v2 & Tide EN/ZH + legacy v21 Long-Context EN/ZH) |
+| `docs/latex/` | XeLaTeX sources, vector figure generators (`makefigs_tide.py`, `makefigs.py`), and PDF verification scripts |
+| `figures/` | Legacy v21 training/analysis figures and historical UI screenshots |
 
-`figures/` — the single figures directory: `fig-*.pdf` + `fig-*.png` (every training/benchmark figure),
-`data/` (raw CSVs behind the 0.5B curves), `raw/` (untitled PDFs as used by the technical report),
-`shots/` (UI screenshots), `README.md` (provenance + regeneration). `docs/figures/` was merged into it
-and removed on 2026-10-28.
+---
 
-## 3. Artefact part (gitignored, on disk only)
+## 3. Local artefacts (gitignored, on disk only)
 
 | Path | Function |
 | --- | --- |
-| `checkpoints/` | canonical model versions only: `retnet_500m_v21_export` (v21.0), `retnet_500m_repair_heldout` (v21.1), `retnet_500m_repair_chat` (v21.1-chat), `longctx_16k` (v21.2), plus `longctx/` run dirs and `needle_run` if present. Old models → `archive/20261028_reorg/checkpoints_legacy/` |
-| `data_cache/` | canonical packs only: `chat_pack_v13`, `pretrain_v2`, `repair_main`, `repair_anneal`, `longctx`, `needle`, `val_pack`, `wikitext103_v16k`, `wikitext2`, `nonhf`, plus `index.json`/`dataset_survey.json`/`INDEX.md`. Other packs → `archive/20261028_reorg/data_legacy/`. Shapes/purpose: [`DATA.md`](DATA.md) |
-| `logs/` | canonical evidence: `logs/longctx`, `logs/needle`, `logs/serve*`, `logs/play_state.json`, `logs/repair_v21/` (small summary set). Other run dirs → `archive/20261028_reorg/logs_legacy/` |
+| `checkpoints/` | Local downloaded weights (hosted publicly on Hugging Face; see [`../CANONICAL.md`](../CANONICAL.md) §2) |
+| `data_cache/` | Local tokenized data shards and validation packs |
+| `logs/` | Local runtime logs (`serve.out`, `serve.err`, `play_state.json`, `play_accounts.db`) and offline evaluation outputs |
 
-Each of these directories has its own `README.md` on disk describing the canonical contents; they are
-gitignored, so those READMEs are not tracked.
+## 4. Root files
 
-## 4. History part
-
-Local historical snapshots live outside git under `archive/` and `docs/archive/` (gitignored, never runtime paths).
-
-## 5. Root files
-
-`README.md`, `README.zh-CN.md` (same facts, two languages); `ROADMAP.md`, `CANONICAL.md`, `FEATURES.md`,
-`RUNBOOK.md`, `VERSIONS.md`, `AGENTS.md`; `LICENSE`, `requirements.txt`, `.gitignore`, `.gitattributes`;
-entry points `run_task.py` (training launcher) and `play_v2.py` (chat encoder used by serve). Nothing
-else belongs at the root — `train.py`/`play.py` are archived under
-`archive/20261028_reorg/legacy_root/`.
-
-Regenerable caches (`__pycache__/`, `.pytest_cache/`, `.git/`) are not parts; delete caches freely, never
-tracked evidence.
+Tracked files at the repository root:
+`README.md`, `README.zh-CN.md`, `ROADMAP.md`, `CANONICAL.md`, `FEATURES.md`, `RUNBOOK.md`, `VERSIONS.md`, `AGENTS.md`, `LICENSE`, `requirements.txt`, `.gitignore`, `.gitattributes`, `run_task.py`, `play_v2.py`.
